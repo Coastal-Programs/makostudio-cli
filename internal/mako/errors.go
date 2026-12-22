@@ -15,6 +15,7 @@ import (
 const (
 	maxErrorBody    = 64 << 10
 	maxErrorMessage = 500
+	maxBodyWait     = 24 * 60 * 60 // seconds
 )
 
 // APIError is a refusal or failure reported by Mako Studio.
@@ -38,9 +39,15 @@ func (e *APIError) Error() string {
 	return msg
 }
 
+// TokenRefused reports whether a new access token would help. A 401 can also be
+// about a missing key for another service, such as NO_API_KEY.
+func (e *APIError) TokenRefused() bool {
+	return e.Status == http.StatusUnauthorized && (e.Code == "" || e.Code == "TOKEN_INVALID")
+}
+
 func (e *APIError) hint() string {
 	switch {
-	case e.Status == http.StatusUnauthorized:
+	case e.TokenRefused():
 		return "Create a new token in Settings, CLI access"
 	case e.Code == "TOKEN_SCOPE":
 		return "Create a token with the permission this needs in Settings, CLI access"
@@ -76,6 +83,10 @@ func readAPIError(resp *http.Response, now time.Time) *APIError {
 		Code      string `json:"code"`
 		Retryable *bool  `json:"retryable"`
 		RequestID string `json:"requestId"`
+
+		// Some answers have the wait here instead of in the header.
+		RetryAfter   float64 `json:"retryAfter"` // seconds
+		RetryAfterMs float64 `json:"retryAfterMs"`
 	}
 	if json.Unmarshal(raw, &body) != nil {
 		return e // an HTML page from a proxy, for example: the status says enough
@@ -85,6 +96,10 @@ func readAPIError(resp *http.Response, now time.Time) *APIError {
 		e.Message = string(r[:maxErrorMessage]) + "…"
 	}
 	e.Code, e.Retryable, e.RequestID = body.Code, body.Retryable, body.RequestID
+	if e.RetryAfter == 0 {
+		secs := max(body.RetryAfter, body.RetryAfterMs/1000, 0)
+		e.RetryAfter = time.Duration(min(secs, maxBodyWait) * float64(time.Second))
+	}
 	return e
 }
 

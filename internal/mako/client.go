@@ -214,6 +214,10 @@ func (c *Client) attempt(ctx context.Context, r Request, payload []byte, out any
 	if err != nil {
 		return err
 	}
+	return c.send(req, out)
+}
+
+func (c *Client) send(req *http.Request, out any) error {
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.api.Do(req)
 	if err != nil {

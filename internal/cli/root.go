@@ -65,6 +65,17 @@ Results are JSON on stdout. Errors are JSON on stderr, with a non-zero exit code
 		commands.NewAuthCmd(a),
 		commands.NewDoctorCmd(a),
 		commands.NewModelsCmd(a),
+		commands.NewImageCmd(a),
+		commands.NewVideoCmd(a),
+		commands.NewVoiceoverCmd(a),
+		commands.NewTalkCmd(a),
+		commands.NewWorkflowsCmd(a),
+		commands.NewJobsCmd(a),
+		commands.NewAssetsCmd(a),
+		commands.NewCharactersCmd(a),
+		commands.NewProductsCmd(a),
+		commands.NewPromptsCmd(a),
+		commands.NewQuotesCmd(a),
 		commands.NewVersionCmd(a),
 	)
 	return cmd

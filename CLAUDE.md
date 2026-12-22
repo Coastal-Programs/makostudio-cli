@@ -14,9 +14,9 @@ make tidy
 
 - `cmd/mako/main.go`: version, web address, Ctrl-C handling
 - `internal/cli/root.go`: root command, error output
-- `internal/cli/commands/`: one file per command group; `App` in `app.go` holds everything tests swap out
+- `internal/cli/commands/`: command groups, with related ones sharing a file (`make.go`, `texts.go`, `entities.go`); `run.go` sends and waits for jobs; `App` in `app.go` holds everything tests swap out
 - `internal/mako/`: API client (`client.go`) and one file per resource
-- `internal/common/config/`: settings file and keychain
+- `internal/common/config/`: settings file, keychain, and `runs/` beside the settings file (`runs.go`): each job is saved there before it is sent, prompt text included and token never, and removed once the server accepts or refuses it. After a lost answer it stays, so `mako jobs resume` can repeat it under the same `Idempotency-Key`; a refused resume keeps it
 - `pkg/output/`: json, text, table, csv
 
 ## Rules

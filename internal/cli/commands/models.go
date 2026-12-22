@@ -15,6 +15,7 @@ func NewModelsCmd(a *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "models",
 		Short: "List models with their settings and prices",
+		Long:  "List models. JSON has every setting, limit and price; the other formats only a summary.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := a.connect(cmd.Context())
@@ -38,7 +39,18 @@ func NewModelsCmd(a *App) *cobra.Command {
 			if kind != "" && len(models) == 0 {
 				return fmt.Errorf("no %q models. Kinds: %s", kind, strings.Join(kinds, ", "))
 			}
-			return a.print(models)
+			type row struct {
+				Kind   string `json:"kind"`
+				ID     string `json:"id"`
+				Name   string `json:"name"`
+				Legacy bool   `json:"legacy"`
+				Priced bool   `json:"priceListed"`
+			}
+			rows := make([]row, len(models))
+			for i, m := range models {
+				rows[i] = row{m.Kind, m.ID, m.Name, m.Legacy, m.Priced}
+			}
+			return a.printRows(models, rows)
 		},
 	}
 	cmd.Flags().StringVar(&kind, "kind", "", "Only show one kind, such as image or video")

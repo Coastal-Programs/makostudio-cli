@@ -75,7 +75,14 @@ type Model struct {
 	Kind string
 	ID   string
 	Name string
-	raw  json.RawMessage
+	// Legacy models still work but are no longer offered in the app.
+	Legacy bool
+	Priced bool // the server lists a price
+
+	Defaults           map[string]any // the settings the app starts with
+	Modes              []string       // video only
+	MaxReferenceImages int
+	raw                json.RawMessage
 }
 
 // UnmarshalJSON reads the fields the CLI uses and keeps the rest as sent.
@@ -84,6 +91,13 @@ func (m *Model) UnmarshalJSON(b []byte) error {
 		Kind string `json:"kind"`
 		ID   string `json:"id"`
 		Name string `json:"name"`
+
+		Legacy bool `json:"legacy"`
+		Price  any  `json:"price"`
+
+		Defaults           map[string]any `json:"defaults"`
+		Modes              []string       `json:"modes"`
+		MaxReferenceImages int            `json:"maxReferenceImages"`
 	}
 	if err := json.Unmarshal(b, &known); err != nil {
 		return err
@@ -91,7 +105,9 @@ func (m *Model) UnmarshalJSON(b []byte) error {
 	if known.ID == "" || known.Kind == "" {
 		return errors.New("a model has no id or kind")
 	}
-	*m = Model{Kind: known.Kind, ID: known.ID, Name: known.Name, raw: append(json.RawMessage(nil), b...)}
+	*m = Model{Kind: known.Kind, ID: known.ID, Name: known.Name, Legacy: known.Legacy, Priced: known.Price != nil,
+		Defaults: known.Defaults, Modes: known.Modes, MaxReferenceImages: known.MaxReferenceImages,
+		raw: append(json.RawMessage(nil), b...)}
 	return nil
 }
 

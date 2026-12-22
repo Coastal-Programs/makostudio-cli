@@ -1,11 +1,9 @@
 package commands
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -114,25 +112,7 @@ func (a *App) readToken(ctx context.Context, address string) (string, error) {
 		a.notef("")
 		return strings.TrimSpace(token), err
 	}
-	type result struct {
-		line string
-		err  error
-	}
-	// A pipe read can't be interrupted, so wait for it or ctx, whichever ends first.
-	done := make(chan result, 1)
-	go func() {
-		line, err := bufio.NewReader(io.LimitReader(a.In, 4096)).ReadString('\n')
-		done <- result{line, err}
-	}()
-	select {
-	case r := <-done:
-		if r.err != nil && !errors.Is(r.err, io.EOF) {
-			return "", fmt.Errorf("reading the token: %w", r.err)
-		}
-		return strings.TrimSpace(r.line), nil
-	case <-ctx.Done():
-		return "", ctx.Err()
-	}
+	return a.readIn(ctx, readLine)
 }
 
 func newLogoutCmd(a *App) *cobra.Command {

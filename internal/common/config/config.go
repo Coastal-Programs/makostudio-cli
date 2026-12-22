@@ -62,14 +62,18 @@ func Load(path string) (*Config, error) {
 }
 
 // Save replaces the file in one step, readable by the user only.
-func (c *Config) Save() (err error) {
-	dir := filepath.Dir(c.path)
-	if err = os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("creating the settings folder: %w", err)
-	}
+func (c *Config) Save() error {
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding settings: %w", err)
+	}
+	return writePrivate(c.path, append(data, '\n'))
+}
+
+func writePrivate(path string, data []byte) (err error) {
+	dir := filepath.Dir(path)
+	if err = os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("creating the settings folder: %w", err)
 	}
 	tmp, err := os.CreateTemp(dir, ".config-*.tmp") // created with mode 0600
 	if err != nil {
@@ -82,7 +86,7 @@ func (c *Config) Save() (err error) {
 			err = fmt.Errorf("saving settings: %w", err)
 		}
 	}()
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
+	if _, err := tmp.Write(data); err != nil {
 		return err
 	}
 	if err := tmp.Sync(); err != nil {
@@ -91,7 +95,7 @@ func (c *Config) Save() (err error) {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), c.path)
+	return os.Rename(tmp.Name(), path)
 }
 
 // Put adds w, or replaces the login with the same Key, and makes it current.

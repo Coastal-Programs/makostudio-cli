@@ -33,6 +33,8 @@ type harness struct {
 	tokens  map[string]string // token to workspace name; delete one to revoke it
 	me      map[string]any    // overrides for /api/cli/me
 	revoke  int               // status for DELETE /api/cli/me
+	routes  map[string]http.HandlerFunc
+	tty     bool // someone is there to answer questions
 }
 
 func newHarness(t *testing.T) *harness {
@@ -55,6 +57,10 @@ func (h *harness) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.WriteHeader(401)
 		_, _ = io.WriteString(w, `{"error":"This token doesn't work","code":"TOKEN_INVALID"}`)
+		return
+	}
+	if route, ok := h.routes[r.Method+" "+r.URL.Path]; ok {
+		route(w, r)
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
@@ -88,7 +94,10 @@ func (h *harness) serve(w http.ResponseWriter, r *http.Request) {
 func (h *harness) run(stdin string, args ...string) (stdout, stderr string, err error) {
 	h.t.Helper()
 	var out, errOut bytes.Buffer
-	a := &commands.App{Version: "test", DefaultURL: h.url, Secrets: h.secrets, In: strings.NewReader(stdin), Out: &out, Err: &errOut}
+	a := &commands.App{Version: "test", DefaultURL: h.url, Secrets: h.secrets, In: strings.NewReader(stdin), Out: &out, Err: &errOut, Poll: time.Millisecond}
+	if h.tty {
+		a.ReadHidden = func(context.Context) (string, error) { return "", errors.New("not a token prompt") }
+	}
 	err = Execute(h.t.Context(), a, args)
 	for _, token := range []string{tokenA, tokenB} {
 		if strings.Contains(out.String()+errOut.String(), token) {
