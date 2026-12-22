@@ -1,0 +1,32 @@
+# makostudio-cli
+
+`mako`, a Go command line for Mako Studio (the app is in `../makostudio`). JSON output by default, for scripts and AI agents.
+
+## Commands
+
+```bash
+make build    # ./build/mako
+make check    # fmt, vet, lint, tests with the race detector
+make tidy
+```
+
+## Structure
+
+- `cmd/mako/main.go`: version, web address, Ctrl-C handling
+- `internal/cli/root.go`: root command, error output
+- `internal/cli/commands/`: one file per command group; `App` in `app.go` holds everything tests swap out
+- `internal/mako/`: API client (`client.go`) and one file per resource
+- `internal/common/config/`: settings file and keychain
+- `pkg/output/`: json, text, table, csv
+
+## Rules
+
+- The API contract is `../makostudio/docs/cli-api.md`. Match it; don't guess. `GET /api/cli/me` returns `apiVersion`, checked against `mako.APIVersion`.
+- Results go to stdout. Errors go to stderr as JSON. Notes and prompts go to stderr.
+- Tokens live in the system keychain or `MAKO_TOKEN`. Never a flag, a file, a log or an error message.
+- A saved token is only sent to the address it was saved with. API calls refuse redirects; downloads follow them but drop the token when the origin changes.
+- Never retry a write without an `Idempotency-Key`: it could charge the user twice.
+- Paid commands need confirmation or `--yes`. Consent flags are separate and `--yes` never covers them.
+- Models, limits and prices come from the server. Never hardcode them.
+- Tests use `httptest` and an in-memory keychain. Never touch the real keychain or a live server.
+- GitHub Actions are pinned to full commit SHAs.
