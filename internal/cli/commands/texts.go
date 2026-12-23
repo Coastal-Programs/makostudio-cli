@@ -37,7 +37,7 @@ func newPromptsListCmd(a *App) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if limit < 1 || limit > 100 {
-				return errors.New("--limit must be from 1 to 100")
+				return usagef("--limit must be from 1 to 100")
 			}
 			c, err := a.connect(cmd.Context())
 			if err != nil {
@@ -92,7 +92,7 @@ may cost money. It asks first, and scripts have to pass --yes.`,
 				return err
 			}
 			if strings.TrimSpace(in.Prompt) == "" {
-				return errors.New("the prompt can't be empty")
+				return usagef("the prompt can't be empty")
 			}
 			if start != "" {
 				in.Settings = map[string]string{"start": start}
@@ -104,11 +104,11 @@ may cost money. It asks first, and scripts have to pass --yes.`,
 			if err = s.needCreate(); err != nil {
 				return err
 			}
-			if !s.me.Access.CanCreate {
-				return errors.New("this workspace can't make anything right now. " + s.me.Access.Message)
+			if err = s.needBilling(); err != nil {
+				return err
 			}
 			if !s.me.Connections.ChatGPT && !s.me.Connections.Anthropic {
-				return errors.New("this needs a ChatGPT plan or a Claude key. Connect one in Settings, Connections")
+				return withExit(ExitAccount, codeNoKey, errors.New("this needs a ChatGPT plan or a Claude key. Connect one in Settings, Connections"))
 			}
 			question := "This uses the workspace's Claude key, which may cost money."
 			if s.me.Connections.ChatGPT {
@@ -119,7 +119,7 @@ may cost money. It asks first, and scripts have to pass --yes.`,
 			}
 			out, err := s.ImprovePrompt(ctx, in)
 			if err != nil {
-				return err
+				return lostAnswer(err)
 			}
 			return a.printRows(out, out.V)
 		},
@@ -146,7 +146,7 @@ func newPromptsCreateCmd(a *App) *cobra.Command {
 				return err
 			}
 			if strings.TrimSpace(title) == "" || strings.TrimSpace(text) == "" {
-				return errors.New("--title and --prompt can't be empty")
+				return usagef("--title and --prompt can't be empty")
 			}
 			items := []media{{arg: image, url: image}} // the server copies https images itself
 			if !strings.HasPrefix(image, "https://") {
@@ -159,7 +159,8 @@ func newPromptsCreateCmd(a *App) *cobra.Command {
 				return err
 			}
 			p, err := withUploads(ctx, a, c, items, func(urls []string) (*mako.Raw[mako.Prompt], error) {
-				return c.CreatePrompt(ctx, title, text, urls[0])
+				p, createErr := c.CreatePrompt(ctx, title, text, urls[0])
+				return p, lostAnswer(createErr)
 			})
 			if err != nil {
 				return err
@@ -205,7 +206,7 @@ func newPromptsRenameCmd(a *App) *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(args[1]) == "" {
-				return errors.New("the title can't be empty")
+				return usagef("the title can't be empty")
 			}
 			c, err := a.connect(cmd.Context())
 			if err != nil {
@@ -299,7 +300,7 @@ func newQuotesCreateCmd(a *App) *cobra.Command {
 					}
 				}
 				if len(args) == 0 {
-					return errors.New("there are no quotes on stdin")
+					return usagef("there are no quotes on stdin")
 				}
 			}
 			c, err := a.connect(cmd.Context())

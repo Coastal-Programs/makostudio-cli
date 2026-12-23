@@ -54,6 +54,9 @@ func (j Job) Err() error {
 		}
 		e.Code, e.Retryable, e.RequestID = j.Error.Code, j.Error.Retryable, j.Error.RequestID
 	}
+	if j.Status == JobUnknown {
+		e.Code = "OUTCOME_UNKNOWN"
+	}
 	return e
 }
 

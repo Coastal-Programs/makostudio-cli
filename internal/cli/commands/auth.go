@@ -55,13 +55,13 @@ Logging in to the same workspace again replaces the login saved here.`,
 		// The default message repeats the argument, which may be a secret.
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) > 0 {
-				return errors.New("this takes no arguments. Run: mako auth login")
+				return usagef("this takes no arguments. Run: mako auth login")
 			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if a.Workspace != "" {
-				return errors.New("logging in decides the workspace. Leave out --workspace")
+				return usagef("logging in decides the workspace. Leave out --workspace")
 			}
 			if address == "" {
 				address = os.Getenv("MAKO_API_URL")
@@ -124,6 +124,9 @@ func (a *App) login(ctx context.Context, address string) error {
 	}
 	if tokenFromEnv() != "" {
 		a.notef("Note: MAKO_TOKEN is set, so commands will use it instead of this login.")
+	}
+	if len(installedSkills()) == 0 {
+		a.notef("Using Claude Code? Teach it to use mako: mako skill install")
 	}
 	return a.print(describeLogin(me, u.String()))
 }
@@ -197,7 +200,11 @@ func (a *App) browserToken(ctx context.Context, address string) (string, error) 
 		a.notef("Open this page in your browser:")
 	}
 	a.notef("  %s\n\nCheck that the page shows this code, then approve it: %s\nWaiting...", l.URL, l.Code)
-	return l.Wait(ctx, a.Sleep)
+	token, err := l.Wait(ctx, a.Sleep)
+	if ExitCode(err) == ExitError { // refused, out of time or no use, so it takes another login
+		err = withExit(ExitLogin, "", err)
+	}
+	return token, err
 }
 
 func newLogoutCmd(a *App) *cobra.Command {
@@ -219,7 +226,7 @@ func (a *App) logout(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ws, err := cfg.Find(a.Workspace)
+	ws, err := findWorkspace(cfg, a.Workspace)
 	if err != nil {
 		return err
 	}
@@ -310,16 +317,16 @@ func newUseCmd(a *App) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			if a.Workspace != "" {
-				return errors.New("name the workspace once, without --workspace: mako auth use <workspace>")
+				return usagef("name the workspace once, without --workspace: mako auth use <workspace>")
 			}
 			if strings.TrimSpace(args[0]) == "" {
-				return errors.New("give a workspace name or ID")
+				return usagef("give a workspace name or ID")
 			}
 			cfg, err := loadConfig()
 			if err != nil {
 				return err
 			}
-			ws, err := cfg.Find(args[0])
+			ws, err := findWorkspace(cfg, args[0])
 			if err != nil {
 				return err
 			}

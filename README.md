@@ -21,10 +21,28 @@ Your browser opens. Check that the page shows the same code as your terminal, ch
 
 Each login belongs to one workspace and lasts 90 days. Log in again to add another workspace, then switch with `mako auth use`, or add `--workspace <name>` to one command. `mako auth logout` disconnects this computer. You can also do that in Mako Studio under Settings, CLI access.
 
+## Use it with Claude
+
+Paste this into Claude Code:
+
+```text
+Set up Mako Studio for me.
+1. Run: npm install -g @coastal-programs/makostudio-cli
+2. Run: mako skill install
+3. Run: mako auth login, and wait while I approve it in my browser
+4. Read the skill file that step 2 printed, then run: mako doctor
+Then tell me in plain words what I can make. Always show me the price before you make anything.
+```
+
+`mako skill install` saves a skill in `~/.claude/skills` that teaches Claude to use `mako`. For Codex, use `mako skill install --agent codex`, which saves it in `~/.agents/skills`. Add `--project` to save it in the current folder instead. Run it again after you update `mako`; `mako doctor` says when it is out of date.
+
+The skill tells Claude to show the price and get a yes first, and to ask before it says anything about rights. Those are instructions, not a lock: an agent that can run commands can also add `--yes`.
+
 ## Make something
 
 ```bash
-mako models --kind image                          # models, settings and prices
+mako models --kind image -o table                 # which models there are
+mako models <id>                                  # one model's settings and prices
 mako image --prompt "a mug on a table" --dry-run  # only show the price
 mako image --prompt "a mug on a table" --out ./mugs
 mako video --model <model> --prompt "steam rises" --start-image ./mug.png
@@ -36,7 +54,7 @@ mako talk --character <id> --quote "Hi there" --image ./sam.png --confirm-face-r
 
 These show the price and ask before spending anything. Scripts have to pass `--yes`. Some models have no listed price, and `mako` says so.
 
-A file on your computer is uploaded to your library first, even with `--dry-run`. You can also pass a library key, such as `image:<id>` from `mako assets list`.
+A file on your computer is uploaded to your library first, but not with `--dry-run`. You can also pass a library key, such as `image:<id>` from `mako assets list`.
 
 Ctrl-C stops waiting, not the job:
 
@@ -44,6 +62,8 @@ Ctrl-C stops waiting, not the job:
 mako jobs list
 mako jobs wait <id> --out .
 ```
+
+To make several things at once, start each one with `--no-wait`, then give `mako jobs wait` all the IDs. One that fails doesn't stop the rest.
 
 Using someone's face or voice, or a product's photos, needs its own flag, such as `--confirm-face-rights`. `--yes` never covers it.
 
@@ -78,7 +98,26 @@ mako workflows export <id> > workflow.json
 
 ## Use it in scripts
 
-Results go to stdout as JSON. Errors go to stderr as JSON, with a non-zero exit code. Add `-o table`, `-o text` or `-o csv` for other formats. Every command explains itself with `--help`.
+Results go to stdout as JSON. Errors go to stderr as JSON, with a non-zero exit code. Add `-o table`, `-o text` or `-o csv` for other formats. Every command explains itself with `--help`, and `mako commands` lists them all as JSON.
+
+An error has a message in `error`, and usually a `code`. The exit code says what kind it is:
+
+| Exit | Meaning |
+|---|---|
+| 0 | Worked |
+| 1 | Anything else |
+| 3 | Wrong command, flag or setting |
+| 4 | Log in again |
+| 5 | Not found |
+| 6 | Conflict, such as a workflow that changed |
+| 7 | Too many requests |
+| 8 | Couldn't reach Mako Studio, or it had a problem |
+| 9 | `mako doctor` found a problem |
+| 10 | Needs a yes to the price, or a rights flag |
+| 11 | Billing, storage, or a missing or empty provider account |
+| 12 | The job failed |
+| 13 | Outcome unknown. Don't run it again: it may have been made, saved or paid for. For a job, use `mako jobs wait` or `mako jobs resume` |
+| 130 | Stopped with Ctrl-C |
 
 ## Settings
 

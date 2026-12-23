@@ -50,7 +50,7 @@ func (a *App) text(ctx context.Context, value string) (string, error) {
 	return a.readIn(ctx, func(in io.Reader) (string, error) {
 		b, err := io.ReadAll(io.LimitReader(in, maxTextInput+1))
 		if len(b) > maxTextInput {
-			return "", errors.New("it is too long")
+			return "", usagef("it is too long")
 		}
 		return string(b), err
 	})
@@ -66,7 +66,7 @@ func (a *App) confirm(ctx context.Context, yes bool, question string) error {
 		return nil
 	}
 	if !a.Interactive {
-		return fmt.Errorf("%s Add --yes to go ahead", question)
+		return failf(ExitConfirm, "%s Add --yes to go ahead", question)
 	}
 	_, _ = fmt.Fprintf(a.Err, "%s [y/N] ", question)
 	answer, err := a.readIn(ctx, readLine)
@@ -74,7 +74,7 @@ func (a *App) confirm(ctx context.Context, yes bool, question string) error {
 		return err
 	}
 	if answer = strings.ToLower(answer); answer != "y" && answer != "yes" {
-		return errors.New("cancelled. Nothing was changed")
+		return withExit(ExitConfirm, "DECLINED", errors.New("cancelled. Nothing was changed"))
 	}
 	return nil
 }
@@ -84,7 +84,7 @@ func needConsent(given bool, flag, statement string) error {
 	if given {
 		return nil
 	}
-	return fmt.Errorf("add --%s if this is true: %s", flag, statement)
+	return withExit(ExitConfirm, codeRights, fmt.Errorf("add --%s if this is true: %s", flag, statement))
 }
 
 // media is a library item, or a local file still to upload.
@@ -105,12 +105,12 @@ func parseMedia(kind string, args ...string) ([]media, error) {
 				found = ref.Type
 			}
 		} else if strings.Contains(arg, "://") {
-			return nil, fmt.Errorf("%s is a web link. Save the file first, then use its name", mako.Redact(arg))
+			return nil, usagef("%s is a web link. Save the file first, then use its name", mako.Redact(arg))
 		} else if err := mako.CheckUpload(arg); err != nil {
 			return nil, err
 		}
 		if found != kind {
-			return nil, fmt.Errorf("%s isn't %s", arg, map[string]string{"image": "an image", "video": "a video", "audio": "an audio file"}[kind])
+			return nil, usagef("%s isn't %s", arg, map[string]string{"image": "an image", "video": "a video", "audio": "an audio file"}[kind])
 		}
 		out = append(out, m)
 	}
@@ -136,7 +136,7 @@ func withUploads[T any](ctx context.Context, a *App, c *mako.Client, items []med
 			continue
 		}
 		if urls[i], err = c.Upload(ctx, m.arg); err != nil {
-			return out, fmt.Errorf("%s: %w", m.arg, err)
+			return out, fmt.Errorf("%s: %w", m.arg, lostAnswer(err))
 		}
 		keys = append(keys, "file:"+urls[i])
 	}
@@ -195,7 +195,7 @@ func pick[T any](ids []string, list []T, describe func(T) named, missing string)
 	for _, id := range ids {
 		i := slices.IndexFunc(list, func(item T) bool { return describe(item).id == id })
 		if i < 0 {
-			return nil, fmt.Errorf("%s: %s", mako.Redact(id), missing)
+			return nil, failf(ExitNotFound, "%s: %s", mako.Redact(id), missing)
 		}
 		out = append(out, describe(list[i]))
 	}

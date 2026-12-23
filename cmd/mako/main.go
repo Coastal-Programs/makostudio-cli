@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/signal"
 	"syscall"
@@ -18,16 +17,9 @@ var (
 	defaultURL = "https://my.makostudio.app"
 )
 
-const exitInterrupted = 130
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := cli.Execute(ctx, commands.NewApp(version, defaultURL), os.Args[1:])
 	stop()
-	switch {
-	case errors.Is(err, context.Canceled):
-		os.Exit(exitInterrupted)
-	case err != nil:
-		os.Exit(1)
-	}
+	os.Exit(commands.ExitCode(err))
 }

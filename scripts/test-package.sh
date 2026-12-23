@@ -16,10 +16,12 @@ mako="$work/node_modules/.bin/mako"
 out=$("$mako" version)
 echo "$out"
 [[ $out == *"v$version"* ]] || { echo "error: mako didn't report v$version" >&2; exit 1; }
-if "$mako" no-such-command 2> /dev/null; then
-  echo "error: a failed command exited with 0" >&2
-  exit 1
-fi
+code=0
+"$mako" no-such-command 2> /dev/null || code=$?
+[ "$code" = 3 ] || { echo "error: a wrong command exited with $code, not 3" >&2; exit 1; }
+skill=$(HOME="$work/home" USERPROFILE="$work/home" "$mako" skill install)
+echo "$skill"
+[ -f "$(node -p 'JSON.parse(process.argv[1]).path' "$skill")" ] || { echo "error: the skill wasn't saved" >&2; exit 1; }
 for file in LICENSE THIRD_PARTY_NOTICES.md; do
   [ -f "$work/node_modules/@coastal-programs/makostudio-cli-$host/$file" ] || { echo "error: $file is missing" >&2; exit 1; }
 done

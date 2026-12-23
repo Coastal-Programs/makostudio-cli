@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -96,7 +97,7 @@ func newWorkflowsExportCmd(a *App) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !a.json() {
-				return errors.New("an export is always JSON, so leave out --output")
+				return usagef("an export is always JSON, so leave out --output")
 			}
 			c, err := a.connect(cmd.Context())
 			if err != nil {
@@ -134,12 +135,12 @@ func (a *App) readWorkflow(ctx context.Context, file string, consent bool) (mako
 	} else {
 		var err error
 		if raw, err = os.ReadFile(file); err != nil { //nolint:gosec // G304: the user chose this file
-			return mako.WorkflowInput{}, fmt.Errorf("reading the workflow: %w", err)
+			return mako.WorkflowInput{}, usagef("reading the workflow: %w", err)
 		}
 	}
 	var f workflowFile
 	if err := json.Unmarshal(raw, &f); err != nil || f.Nodes == nil {
-		return mako.WorkflowInput{}, errors.New("this isn't a workflow file. Make one with: mako workflows export <id>")
+		return mako.WorkflowInput{}, usagef("this isn't a workflow file. Make one with: mako workflows export <id>")
 	}
 	seen := map[string]bool{}
 	for i, node := range f.Nodes {
@@ -156,10 +157,10 @@ func (a *App) readWorkflow(ctx context.Context, file string, consent bool) (mako
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(node, &n); err != nil || n.ID == "" || n.Type == "" || n.Data == nil || n.Position.X == nil || n.Position.Y == nil {
-			return mako.WorkflowInput{}, fmt.Errorf("step %d (id %q) in this workflow file needs an id, a type, data and a position with numbers for x and y", i+1, shorten(n.ID))
+			return mako.WorkflowInput{}, usagef("step %d (id %q) in this workflow file needs an id, a type, data and a position with numbers for x and y", i+1, shorten(n.ID))
 		}
 		if seen[n.ID] {
-			return mako.WorkflowInput{}, fmt.Errorf("more than one step in this workflow file has the id %q. Each step needs its own", shorten(n.ID))
+			return mako.WorkflowInput{}, usagef("more than one step in this workflow file has the id %q. Each step needs its own", shorten(n.ID))
 		}
 		seen[n.ID] = true
 		if n.Data.Consent == true || n.Data.VoiceConsent == true {
@@ -204,7 +205,7 @@ func newWorkflowsImportCmd(a *App) *cobra.Command {
 			}
 			w, err := c.CreateWorkflow(cmd.Context(), in)
 			if err != nil {
-				return err
+				return lostAnswer(err)
 			}
 			return a.printWorkflow(w)
 		},
@@ -233,7 +234,7 @@ App view settings in the file are not used. Edit those in Mako Studio.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if strings.TrimSpace(name) == "" && (file == "" || cmd.Flags().Changed("name")) {
-				return errors.New("add a new --name, or a --file with the steps")
+				return usagef("add a new --name, or a --file with the steps")
 			}
 			var in mako.WorkflowInput
 			var appConfig json.RawMessage
@@ -335,7 +336,7 @@ mako workflows resume <id>`,
 				return a.print(price)
 			}
 			if price.V.Pending == 0 {
-				return errors.New("everything is already made. Add --all to make it again")
+				return failf(ExitConflict, "everything is already made. Add --all to make it again")
 			}
 			question := fmt.Sprintf("About $%.2f for %d steps, and %d already made.", float64(price.V.Cents)/100, price.V.Pending, price.V.Reused)
 			if m.yes {
@@ -346,8 +347,7 @@ mako workflows resume <id>`,
 			in.Confirmation, in.Confirmed = price.V.Confirmation, true
 			b, err := s.StartBatch(ctx, args[0], in)
 			if err != nil {
-				var refused *mako.APIError
-				if !errors.As(err, &refused) || refused.Status >= http.StatusInternalServerError {
+				if !refused(err) {
 					a.notef("Nothing was paid for. See if it started with: mako workflows status %s", args[0])
 				}
 				return err
@@ -370,7 +370,7 @@ const batchFlagHelp = "Run to use, by ID (default: the latest)"
 func batchOf(ctx context.Context, c *mako.Client, workflowID, batchID string) (*mako.Raw[mako.Batch], error) {
 	b, err := c.Batch(ctx, workflowID, batchID)
 	if err == nil && b == nil {
-		err = errors.New("this workflow has no runs to show")
+		err = failf(ExitNotFound, "this workflow has no runs to show")
 	}
 	return b, err
 }
@@ -422,16 +422,16 @@ func newWorkflowsResumeCmd(a *App) *cobra.Command {
 			}
 			if b.V.Status != mako.BatchRunning {
 				if hasLostStep(b.V) {
-					return fmt.Errorf("this run is %s, so there is nothing to resume. %s", b.V.Status, lostStepHelp(args[0]))
+					return failf(ExitUnknown, "this run is %s, so there is nothing to resume. %s", b.V.Status, lostStepHelp(args[0]))
 				}
-				return fmt.Errorf("this run is %s, so there is nothing to resume. Start another with: mako workflows run %s", b.V.Status, args[0])
+				return failf(ExitConflict, "this run is %s, so there is nothing to resume. Start another with: mako workflows run %s", b.V.Status, args[0])
 			}
 			if hasLostStep(b.V) {
 				target := args[0]
 				if batch != "" {
 					target += " --batch " + batch
 				}
-				return fmt.Errorf("a step is still being made. Look again in a few minutes with `mako workflows status %[1]s`. "+
+				return failf(ExitUnknown, "a step is still being made. Look again in a few minutes with `mako workflows status %[1]s`. "+
 					"If it is still stuck, stop the run with `mako workflows stop %[1]s`. %[2]s", target, lostStepHelp(args[0]))
 			}
 			return a.runBatch(ctx, s, args[0], b, o.out)
@@ -493,34 +493,79 @@ func (a *App) runBatch(ctx context.Context, s *session, workflowID string, b *ma
 		if err := a.sendSteps(ctx, s, workflowID, b.V); err != nil {
 			a.notef("No more steps are being sent. Steps already sent still finish and are paid for.\n"+
 				"See how it went: mako workflows status %[1]s\nCarry on: mako workflows resume %[1]s", workflowID)
+			if !refused(err) {
+				err = withExit(ExitUnknown, "", err)
+			}
 			return err
 		}
 	}
 	b, err := batchOf(ctx, s.Client, workflowID, b.V.ID)
 	if err != nil {
-		return err
+		a.notef("See how the run went: mako workflows status %s", workflowID)
+		return withExit(ExitUnknown, "", err)
 	}
 	if err = a.printBatch(b); err != nil {
 		return err
 	}
-	if out != "" {
-		for _, t := range b.V.Tasks {
-			for _, ref := range b.V.Steps[t.ID].Outputs() {
-				saved, err := s.Download(ctx, ref, out, true) // names are unique IDs
-				if err != nil {
-					return fmt.Errorf("the run is %s, but saving %s here failed: %w", b.V.Status, ref.Key(), err)
-				}
-				a.notef("Saved %s", saved.Path)
+	saveErr := a.saveBatch(ctx, s, b.V, out)
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case hasLostStep(b.V):
+		return failf(ExitUnknown, "the run ended as %s. %s", b.V.Status, lostStepHelp(workflowID))
+	case b.V.Status != mako.BatchDone:
+		return failf(ExitJobFailed, "the run ended as %s. See the error of each step", b.V.Status)
+	}
+	return saveErr
+}
+
+// saveBatch downloads every file of a run to out. One that fails doesn't stop the
+// others. A run can't be resumed for its files, so it notes how to get the rest.
+func (a *App) saveBatch(ctx context.Context, s *session, b mako.Batch, out string) error {
+	if out == "" {
+		return nil
+	}
+	var refs []mako.AssetRef
+	for _, t := range b.Tasks {
+		for _, ref := range b.Steps[t.ID].Outputs() {
+			if !slices.Contains(refs, ref) { // steps can share a result
+				refs = append(refs, ref)
 			}
 		}
 	}
-	if b.V.Status != mako.BatchDone {
-		if hasLostStep(b.V) {
-			return fmt.Errorf("the run ended as %s. %s", b.V.Status, lostStepHelp(workflowID))
+	var unsaved []string
+	var first error
+	for _, ref := range refs {
+		saved, err := s.Download(ctx, ref, out, true) // names are unique IDs
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		return fmt.Errorf("the run ended as %s. See the error of each step", b.V.Status)
+		if err != nil {
+			a.notef("Saving %s failed: %s", ref.Key(), ErrorMessage(err))
+			unsaved = append(unsaved, ref.Key())
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		a.notef("Saved %s", saved.Path)
 	}
-	return nil
+	if first == nil {
+		return nil
+	}
+	again := fmt.Sprintf("mako assets download %s --out %s", strings.Join(unsaved, " "), shellQuote(out))
+	a.notef("%d of %d files were made but not saved here. Get them with: %s", len(unsaved), len(refs), again)
+	return withExit(ExitError, CodeSave, fmt.Errorf("the run is %s, but saving %d of %d files here failed. Try: %s: %w", b.Status, len(unsaved), len(refs), again, first))
+}
+
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./~-]+$`)
+
+// shellQuote makes a folder name safe to paste into a command.
+func shellQuote(s string) string {
+	if plainWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // sendSteps never sends a step twice. It returns an error when it can't tell how a
@@ -563,7 +608,7 @@ func (a *App) sendSteps(ctx context.Context, s *session, workflowID string, b ma
 		r := <-results
 		inFlight--
 		if r.err != nil {
-			if stopped == nil {
+			if stopped == nil || refused(stopped) { // a lost answer matters more than a refusal
 				stopped = r.err
 			}
 			continue
@@ -591,7 +636,11 @@ func (a *App) sendStep(ctx context.Context, s *session, workflowID, batchID, ste
 	for {
 		b, err := s.SendStep(ctx, workflowID, batchID, stepID)
 		var ae *mako.APIError
-		if !errors.As(err, &ae) || ae.Code != "BATCH_THROTTLED" {
+		if errors.As(err, &ae) && ae.Status == http.StatusBadRequest && ae.Code == "" {
+			// The server also answers this when it can't save a step it already paid for.
+			return nil, withExit(ExitUnknown, "", err)
+		}
+		if ae == nil || ae.Code != "BATCH_THROTTLED" {
 			return b, err
 		}
 		a.notef("Waiting %s for the rate limit", ae.RetryAfter.Round(time.Second))

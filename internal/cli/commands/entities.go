@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -119,10 +118,10 @@ A photo is a file on this computer, which is uploaded first, or a key from: mako
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(name) == "" {
-				return errors.New("--name can't be empty")
+				return usagef("--name can't be empty")
 			}
 			if len(photos) > maxPhotos {
-				return fmt.Errorf("a %s keeps up to %d photos", k, maxPhotos)
+				return usagef("a %s keeps up to %d photos", k, maxPhotos)
 			}
 			if k == mako.Character {
 				if err := needConsent(consent, faceFlag, faceStatement); err != nil {
@@ -139,7 +138,8 @@ A photo is a file on this computer, which is uploaded first, or a key from: mako
 			}
 			e, err := withUploads(cmd.Context(), a, c, items, func(urls []string) (*mako.Raw[mako.Entity], error) {
 				in := mako.EntityInput{Name: name, ReferenceImages: addNew(nil, urls), FaceConsent: consent}
-				return c.CreateEntity(cmd.Context(), k, in)
+				e, createErr := c.CreateEntity(cmd.Context(), k, in)
+				return e, lostAnswer(createErr)
 			})
 			if err != nil {
 				return err
@@ -188,10 +188,10 @@ func newEntityUpdateCmd(a *App, k mako.EntityKind) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("name") && strings.TrimSpace(edit.name) == "" {
-				return errors.New("--name can't be empty")
+				return usagef("--name can't be empty")
 			}
 			if edit.name == "" && len(edit.add)+len(edit.remove) == 0 && edit.cover == "" && !edit.consent {
-				return fmt.Errorf("nothing to change. See: mako %ss update --help", k)
+				return usagef("nothing to change. See: mako %ss update --help", k)
 			}
 			return a.updateEntity(cmd.Context(), k, args[0], edit)
 		},
@@ -227,19 +227,19 @@ func (a *App) updateEntity(ctx context.Context, k mako.EntityKind, id string, ed
 	for _, arg := range edit.remove {
 		i := slices.Index(photos, photoURL(arg))
 		if i < 0 {
-			return fmt.Errorf("%s isn't one of its photos. See: mako %ss get %s", mako.Redact(arg), k, id)
+			return usagef("%s isn't one of its photos. See: mako %ss get %s", mako.Redact(arg), k, id)
 		}
 		photos = slices.Delete(photos, i, i+1)
 	}
 	switch total := len(photos) + len(adding); {
 	case total == 0:
-		return errors.New("keep at least one photo")
+		return usagef("keep at least one photo")
 	case len(adding) > 0 && total > maxPhotos:
-		return fmt.Errorf("a %s keeps up to %d photos, and this would make %d", k, maxPhotos, total)
+		return usagef("a %s keeps up to %d photos, and this would make %d", k, maxPhotos, total)
 	}
 	newCover := slices.IndexFunc(adding, func(m media) bool { return m.arg == edit.cover })
 	if edit.cover != "" && newCover < 0 && !slices.Contains(photos, photoURL(edit.cover)) {
-		return errors.New("the cover must be one of its photos")
+		return usagef("the cover must be one of its photos")
 	}
 
 	updated, err := withUploads(ctx, a, c, adding, func(urls []string) (*mako.Raw[mako.Entity], error) {
@@ -372,7 +372,7 @@ func newSheetDeleteCmd(a *App, k mako.EntityKind) *cobra.Command {
 				return err
 			}
 			if e.V.SheetState == "none" {
-				return fmt.Errorf("%q has no reference sheet", e.V.Name)
+				return failf(ExitNotFound, "%q has no reference sheet", e.V.Name)
 			}
 			if err = a.confirm(ctx, yes, fmt.Sprintf("Delete the reference sheet of %q for good?", e.V.Name)); err != nil {
 				return err

@@ -10,6 +10,12 @@ import (
 	"strings"
 )
 
+// ErrNotLoggedIn means no login is saved here.
+var ErrNotLoggedIn = errors.New("not logged in. Run: mako auth login")
+
+// ErrBadPath means MAKO_CONFIG can't be used.
+var ErrBadPath = errors.New("MAKO_CONFIG must be a full path ending in .json")
+
 // Workspace is a saved login. Its token is in the SecretStore, never here.
 type Workspace struct {
 	ID        string `json:"id"`
@@ -34,7 +40,7 @@ type Config struct {
 func DefaultPath() (string, error) {
 	if p := os.Getenv("MAKO_CONFIG"); p != "" {
 		if !filepath.IsAbs(p) || filepath.Ext(p) != ".json" {
-			return "", errors.New("MAKO_CONFIG must be a full path ending in .json")
+			return "", ErrBadPath
 		}
 		return filepath.Clean(p), nil
 	}
@@ -129,7 +135,7 @@ func (c *Config) Remove(key string) {
 // current one when query is empty.
 func (c *Config) Find(query string) (Workspace, error) {
 	if len(c.Workspaces) == 0 {
-		return Workspace{}, errors.New("not logged in. Run: mako auth login")
+		return Workspace{}, ErrNotLoggedIn
 	}
 	query = strings.TrimSpace(query)
 	var matches []Workspace

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jakeschepis/makostudio-cli/internal/cli/commands"
 )
 
 const (
@@ -178,6 +182,29 @@ func TestWorkflowStepFailure(t *testing.T) {
 	}
 }
 
+func TestWorkflowStepRefusedForStorage(t *testing.T) {
+	f := newFlowServer(t)
+	f.step = func(w http.ResponseWriter, _ string) bool {
+		reply(507, `{"error":"Full","code":"STORAGE_LIMIT"}`)(w, nil)
+		return true
+	}
+	if exit, got := f.exit("workflows", "run", flowID, "--yes"); exit != 11 || got.Code != "STORAGE_LIMIT" {
+		t.Errorf("exit %d, %+v", exit, got)
+	}
+}
+
+// The server answers 400 without a code when it can't save a finished step.
+func TestWorkflowStepThatMayBePaidForExitsUnknown(t *testing.T) {
+	f := newFlowServer(t)
+	f.step = func(w http.ResponseWriter, _ string) bool {
+		reply(400, `{"error":"Could not process this batch."}`)(w, nil)
+		return true
+	}
+	if exit, got := f.exit("workflows", "run", flowID, "--yes"); exit != 13 || got.Code != "OUTCOME_UNKNOWN" {
+		t.Errorf("exit %d, %+v", exit, got)
+	}
+}
+
 // A lost answer may be a step that was paid for, so nothing is sent again.
 func TestWorkflowLostStepIsNotRepeated(t *testing.T) {
 	f := newFlowServer(t)
@@ -228,6 +255,79 @@ func TestWorkflowUnknownStepSaysHowToGoOn(t *testing.T) {
 	again := "`mako workflows run " + flowID + " --all`"
 	f.fails(again, "workflows", "run", flowID, "--yes")
 	f.fails(again, "workflows", "resume", flowID)
+}
+
+func TestWorkflowSaveFailureSaysHowToGetTheFile(t *testing.T) {
+	f := newFlowServer(t)
+	f.on("GET /api/media/images/"+imageID, 503, `{"error":"Down"}`)
+	dir := filepath.Join(t.TempDir(), "my ads")
+	again := "mako assets download image:" + imageID + " --out '" + dir + "'"
+	_, errOut, err := f.run("", "workflows", "run", flowID, "--yes", "--out", dir)
+	if commands.ExitCode(err) != 1 || commands.ErrorCode(err) != "SAVE_FAILED" || !strings.Contains(err.Error(), again) {
+		t.Errorf("exit %d, %v", commands.ExitCode(err), err)
+	}
+	if !strings.Contains(errOut, "Get them with: "+again+"\n") {
+		t.Errorf("stderr %s", errOut)
+	}
+}
+
+// endsPartly makes an image and a video, and ends with t3 as given.
+func (f *flowServer) endsPartly(t3 map[string]any) {
+	f.step = func(w http.ResponseWriter, _ string) bool {
+		f.mu.Lock()
+		f.steps["t1"] = map[string]any{"status": "done", "updates": map[string]any{"imageUrl": "/api/media/images/" + imageID}}
+		f.steps["t2"] = map[string]any{"status": "done", "updates": map[string]any{"videoUrl": "/api/media/videos/" + videoID}}
+		f.steps["t3"] = t3
+		f.status = "partial"
+		f.mu.Unlock()
+		f.write(w)
+		return true
+	}
+}
+
+func TestWorkflowSaveFailureKeepsTheExitCodeOfTheRun(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		step map[string]any
+		exit int
+	}{
+		{"unknown step", map[string]any{"status": "failed", "unknown": true}, 13},
+		{"failed step", map[string]any{"status": "failed"}, 12},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFlowServer(t)
+			f.endsPartly(tt.step)
+			f.on("GET /api/media/images/"+imageID, 503, `{"error":"Down"}`)
+			f.on("GET /api/media/videos/"+videoID, 200, "pixels")
+			dir := t.TempDir()
+			_, errOut, err := f.run("", "workflows", "run", flowID, "--yes", "--out", dir)
+			if exit := commands.ExitCode(err); exit != tt.exit {
+				t.Errorf("exit %d, %v", exit, err)
+			}
+			if !strings.Contains(errOut, "mako assets download image:"+imageID+" --out ") {
+				t.Errorf("stderr %s", errOut)
+			}
+			if files, _ := os.ReadDir(dir); len(files) != 1 {
+				t.Errorf("the file after the failed one wasn't saved: %v", files)
+			}
+		})
+	}
+}
+
+func TestInterruptedWorkflowSaveStops(t *testing.T) {
+	f := newFlowServer(t)
+	f.endsPartly(map[string]any{"status": "failed", "unknown": true})
+	t.Setenv("MAKO_TOKEN", tokenA)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.routes["GET /api/media/images/"+imageID] = func(http.ResponseWriter, *http.Request) { cancel() }
+	f.routes["GET /api/media/videos/"+videoID] = func(http.ResponseWriter, *http.Request) { t.Error("went on after Ctrl-C") }
+	var out, errOut bytes.Buffer
+	a := &commands.App{Version: "test", DefaultURL: f.url, Secrets: f.secrets, Out: &out, Err: &errOut, Poll: time.Millisecond}
+	err := Execute(ctx, a, []string{"workflows", "run", flowID, "--yes", "--out", t.TempDir()})
+	if exit := commands.ExitCode(err); exit != 130 {
+		t.Errorf("exit %d, stderr %s", exit, errOut.String())
+	}
 }
 
 func TestWorkflowWaitsForTheRateLimit(t *testing.T) {

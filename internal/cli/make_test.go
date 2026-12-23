@@ -573,3 +573,106 @@ func TestImprovePrompt(t *testing.T) {
 		t.Errorf("no provider: sent %d, %v", sent, err)
 	}
 }
+
+// Three jobs, where one fails and one can't be read.
+func TestWaitForSeveralJobs(t *testing.T) {
+	s := newStudio(t)
+	s.routes["GET /api/media/images/"+imageID] = func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = io.WriteString(w, "pixels")
+	}
+	s.on("GET /api/cli/jobs/"+samID, 200, `{"id":"`+samID+`","status":"failed","error":{"error":"Blocked","code":"CONTENT_POLICY"}}`)
+	dir := t.TempDir()
+	out, errOut, err := s.run("", "jobs", "wait", samID, goneID, jobID, "--out", dir)
+	var got []struct {
+		ID, Status   string
+		SomethingNew int
+		Error        *struct{ Error, Code string }
+		Files        []struct{ Path string }
+	}
+	if jsonErr := json.Unmarshal([]byte(out), &got); jsonErr != nil || len(got) != 3 {
+		t.Fatalf("%v: %s", jsonErr, out)
+	}
+	if got[0].Error == nil || got[0].Error.Code != "CONTENT_POLICY" || got[0].Files != nil {
+		t.Errorf("failed job: %+v", got[0])
+	}
+	if got[1].ID != goneID || got[1].Error == nil || got[1].Error.Code != "NOT_FOUND" {
+		t.Errorf("missing job: %+v", got[1])
+	}
+	if got[2].Status != "succeeded" || got[2].Error != nil || got[2].SomethingNew != 7 || len(got[2].Files) != 1 {
+		t.Errorf("good job: %+v", got[2])
+	}
+	if code := commands.ExitCode(err); code != commands.ExitJobFailed || !strings.Contains(errOut, "2 of 3 jobs") {
+		t.Errorf("exit %d, stderr %s", code, errOut)
+	}
+	if saved, _ := os.ReadDir(dir); len(saved) != 1 {
+		t.Errorf("%d files saved", len(saved))
+	}
+
+	if out = s.mustRun("", "jobs", "wait", jobID, jobID); strings.Count(out, `"succeeded"`) != 2 || strings.Contains(out, `"files"`) {
+		t.Errorf("without --out: %s", out)
+	}
+	if out, _, _ = s.run("", "jobs", "wait", jobID, goneID, "-o", "csv"); !strings.Contains(out, goneID) {
+		t.Errorf("csv: %s", out)
+	}
+}
+
+// Losing touch with a paid job must not look like a failure that is safe to repeat.
+func TestLosingTouchAfterStarting(t *testing.T) {
+	s := newStudio(t)
+	s.on("GET /api/cli/jobs/"+jobID, 500, ``)
+	exit, f := s.exit("image", "--prompt", "x", "--yes")
+	if exit != commands.ExitUnknown || f.Code != "STILL_RUNNING" {
+		t.Errorf("exit %d, %+v", exit, f)
+	}
+	if exit, _ = s.exit("jobs", "wait", jobID); exit != commands.ExitUnavailable {
+		t.Errorf("waiting is safe to repeat, but the exit is %d", exit)
+	}
+}
+
+func TestDryRunUploadsNothing(t *testing.T) {
+	photo, photo2, audio, movie := file(t, "a.PNG"), file(t, "b.png"), file(t, "a.mp3"), file(t, "a.mp4")
+	heic, heif := file(t, "a.HEIC"), file(t, "b.heif")
+	const first, second = "/api/files/id-Acme/uploads/dry-run-1", "/api/files/id-Acme/uploads/dry-run-2"
+	for _, c := range []struct {
+		args  []string
+		sent  []string
+		shown []string
+	}{
+		{[]string{"image", "--prompt", "x", "--image", photo, "--image", "image:" + imageID}, []string{first + ".png", "/api/media/images/" + imageID}, []string{photo, "/api/media/images/" + imageID}},
+		{[]string{"video", "--prompt", "x", "--model", "veo", "--start-image", photo, "--end-image", photo2}, []string{first + ".png", second + ".png"}, []string{photo, photo2}},
+		{[]string{"video", "captions", movie}, []string{first + ".mp4"}, []string{movie}},
+		{[]string{"video", "swap", movie, "--model", "e", "--confirm-face-rights"}, []string{first + ".mp4"}, []string{movie}},
+		{[]string{"video", "edit", "join", movie, "video:" + videoID}, []string{first + ".mp4"}, []string{movie}},
+		{[]string{"video", "edit", "voiceover", movie, audio}, []string{first + ".mp4", second + ".mp3"}, []string{movie, audio}},
+		{[]string{"voiceover", "--script", "x", "--voice-sample", audio, "--confirm-voice-rights"}, []string{first + ".mp3"}, []string{audio}},
+		{[]string{"talk", "--character", samID, "--quote", "x", "--image", photo, "--confirm-face-rights"}, []string{first + ".png"}, []string{photo}},
+		{[]string{"talk", "--character", samID, "--quote", "x", "--image", heic, "--confirm-face-rights"}, []string{first + ".jpg"}, []string{heic}},
+		{[]string{"image", "--prompt", "x", "--image", heif}, []string{first + ".jpg"}, []string{heif}},
+	} {
+		s := newStudio(t)
+		uploads, quoted := s.uploads(), ""
+		s.routes["POST /api/cli/quote"] = func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			quoted = string(b)
+			reply(200, s.price)(w, r)
+		}
+		out := s.mustRun("", append(c.args, "--dry-run")...)
+		if *uploads != 0 || len(s.keys) != 0 {
+			t.Errorf("%v: %d uploads and %d jobs", c.args, *uploads, len(s.keys))
+		}
+		for _, want := range c.sent {
+			if !strings.Contains(quoted, `"`+want+`"`) {
+				t.Errorf("%v: %s isn't in %s", c.args, want, quoted)
+			}
+		}
+		for _, want := range c.shown {
+			if !strings.Contains(out, `"`+want+`"`) {
+				t.Errorf("%v: %s isn't in %s", c.args, want, out)
+			}
+		}
+		if strings.Contains(out, "dry-run-") || !strings.Contains(out, `"usd":0.3`) {
+			t.Errorf("%v printed %s", c.args, out)
+		}
+	}
+}

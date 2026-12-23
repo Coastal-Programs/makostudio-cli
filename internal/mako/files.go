@@ -77,15 +77,15 @@ func CheckUpload(file string) error {
 	info, err := os.Stat(file)
 	switch {
 	case err != nil:
-		return fmt.Errorf("can't read the file: %w", err)
+		return inputErrorf("can't read the file: %w", err)
 	case !info.Mode().IsRegular():
-		return fmt.Errorf("%s isn't a file", file)
+		return inputErrorf("%s isn't a file", file)
 	case typeOfFile(file) == "":
-		return fmt.Errorf("%s isn't an image, video or audio file that Mako Studio takes", file)
+		return inputErrorf("%s isn't an image, video or audio file that Mako Studio takes", file)
 	case info.Size() == 0:
-		return fmt.Errorf("%s is empty", file)
+		return inputErrorf("%s is empty", file)
 	case info.Size() > maxUploadBody-64<<10: // room for the form around it
-		return fmt.Errorf("%s is too big. Mako Studio takes files up to %d MB", file, maxUploadBody>>20)
+		return inputErrorf("%s is too big. Mako Studio takes files up to %d MB", file, maxUploadBody>>20)
 	}
 	return nil
 }
@@ -98,12 +98,12 @@ func (c *Client) Upload(ctx context.Context, file string) (string, error) {
 	}
 	f, err := os.Open(file) //nolint:gosec // G304: the user chose this file
 	if err != nil {
-		return "", fmt.Errorf("can't read the file: %w", err)
+		return "", inputErrorf("can't read the file: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
-		return "", fmt.Errorf("can't read the file: %w", err)
+		return "", inputErrorf("can't read the file: %w", err)
 	}
 
 	// The form is built around the file so it is streamed, not held in memory.
@@ -142,7 +142,7 @@ func (c *Client) Upload(ctx context.Context, file string) (string, error) {
 		return "", err
 	}
 	if len(out.URLs) != 1 {
-		return "", fmt.Errorf("Mako Studio couldn't process %s", filepath.Base(file)) //nolint:staticcheck,revive // product name
+		return "", inputErrorf("Mako Studio couldn't process %s", filepath.Base(file)) //nolint:staticcheck,revive // product name
 	}
 	return out.URLs[0], nil
 }
@@ -171,7 +171,7 @@ func (c *Client) Download(ctx context.Context, ref AssetRef, dir string, overwri
 		if _, statErr := os.Lstat(target); overwrite || errors.Is(statErr, os.ErrNotExist) {
 			return nil
 		}
-		return fmt.Errorf("%s already exists. Use --force to replace it", target)
+		return inputErrorf("%s already exists. Use --force to replace it", target)
 	}
 	if err = free(); err != nil {
 		return Saved{}, err

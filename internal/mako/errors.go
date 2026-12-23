@@ -61,6 +61,16 @@ type NetworkError struct{ Err error }
 func (e *NetworkError) Error() string { return "can't reach Mako Studio: " + e.Err.Error() }
 func (e *NetworkError) Unwrap() error { return e.Err }
 
+// InputError is a mistake in what the user gave, found before it was sent.
+type InputError struct{ Err error }
+
+func (e *InputError) Error() string { return e.Err.Error() }
+func (e *InputError) Unwrap() error { return e.Err }
+
+func inputErrorf(format string, args ...any) error {
+	return &InputError{fmt.Errorf(format, args...)}
+}
+
 // networkError drops the URL that net/http adds: a redirected one can carry a signature.
 func networkError(err error) error {
 	var ue *url.Error

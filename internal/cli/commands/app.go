@@ -90,6 +90,15 @@ func loadConfig() (*config.Config, error) {
 	return config.Load(path)
 }
 
+// findWorkspace is cfg.Find with exit codes: a wrong name is not a missing login.
+func findWorkspace(cfg *config.Config, query string) (config.Workspace, error) {
+	ws, err := cfg.Find(query)
+	if err != nil && !errors.Is(err, config.ErrNotLoggedIn) {
+		err = Usage(err)
+	}
+	return ws, err
+}
+
 // login is a usable token and where it came from.
 type login struct {
 	token  string
@@ -114,7 +123,7 @@ func (a *App) currentLogin() (login, error) {
 	}
 	if token := tokenFromEnv(); token != "" {
 		if a.Workspace != "" {
-			return login{}, errors.New("MAKO_TOKEN already decides the workspace. Unset it to use --workspace")
+			return login{}, usagef("MAKO_TOKEN already decides the workspace. Unset it to use --workspace")
 		}
 		if address == "" {
 			address = a.DefaultURL
@@ -125,12 +134,12 @@ func (a *App) currentLogin() (login, error) {
 	if err != nil {
 		return login{}, err
 	}
-	ws, err := cfg.Find(a.Workspace)
+	ws, err := findWorkspace(cfg, a.Workspace)
 	if err != nil {
 		return login{}, err
 	}
 	if address != "" && address != ws.URL {
-		return login{}, fmt.Errorf("MAKO_API_URL is %s, but %s was saved for %s. Unset it, or log in to that address", address, ws.Name, ws.URL)
+		return login{}, usagef("MAKO_API_URL is %s, but %s was saved for %s. Unset it, or log in to that address", address, ws.Name, ws.URL)
 	}
 	token, err := a.savedToken(ws)
 	if err != nil {
@@ -171,7 +180,7 @@ func logInAgain() string {
 func (a *App) savedToken(ws config.Workspace) (string, error) {
 	token, err := a.Secrets.Get(ws.Key())
 	if errors.Is(err, config.ErrSecretNotFound) {
-		return "", fmt.Errorf("the login for %s is missing from the keychain. Run: mako auth login", ws.Name)
+		return "", failf(ExitLogin, "the login for %s is missing from the keychain. Run: mako auth login", ws.Name)
 	}
 	return token, err
 }
@@ -179,7 +188,7 @@ func (a *App) savedToken(ws config.Workspace) (string, error) {
 func (a *App) client(l login) (*mako.Client, error) {
 	c, err := mako.New(l.url, l.token, a.Version)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", l.source, err)
+		return nil, failf(ExitLogin, "%s: %w", l.source, err)
 	}
 	return c, nil
 }

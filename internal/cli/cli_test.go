@@ -29,6 +29,7 @@ type harness struct {
 	t       *testing.T
 	url     string
 	config  string
+	home    string
 	secrets config.SecretStore
 	tokens  map[string]string // token to workspace name; delete one to revoke it
 	me      map[string]any    // overrides for /api/cli/me
@@ -46,6 +47,9 @@ func newHarness(t *testing.T) *harness {
 	srv := httptest.NewServer(http.HandlerFunc(h.serve))
 	t.Cleanup(srv.Close)
 	h.url = srv.URL
+	h.home = t.TempDir()
+	t.Setenv("HOME", h.home) // the real one may have the skill installed
+	t.Setenv("USERPROFILE", h.home)
 	t.Setenv("MAKO_CONFIG", h.config)
 	t.Setenv("MAKO_TOKEN", "")
 	t.Setenv("MAKO_API_URL", "")
@@ -515,5 +519,71 @@ func TestInterruptedReadStops(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("mako kept waiting for a silent pipe after being stopped")
+	}
+}
+
+func TestOneModel(t *testing.T) {
+	h := assetHarness(t)
+	h.routes["GET /api/cli/models"] = reply(200, `{"models":[{"kind":"swap","id":"kling","name":"A"},{"kind":"talking-character","id":"kling","name":"B"},{"kind":"video","id":"v1","name":"Two"}]}`)
+	if out := h.mustRun("", "models", "v1"); strings.TrimSpace(out) != `{"kind":"video","id":"v1","name":"Two"}` {
+		t.Errorf("got %s", out)
+	}
+	if out := h.mustRun("", "models", "kling", "--kind", "swap"); !strings.Contains(out, `"name":"A"`) {
+		t.Errorf("got %s", out)
+	}
+	if exit, f := h.exit("models", "kling"); exit != commands.ExitUsage || !strings.Contains(f.Error, "swap or talking-character") {
+		t.Errorf("exit %d, %+v", exit, f)
+	}
+	if exit, _ := h.exit("models", "nope"); exit != commands.ExitNotFound {
+		t.Errorf("exit %d", exit)
+	}
+}
+
+func TestVersionFlag(t *testing.T) {
+	if out := newHarness(t).mustRun("", "--version"); out != "mako test\n" {
+		t.Errorf("got %q", out)
+	}
+}
+
+func TestCommandsListsEverything(t *testing.T) {
+	var got struct {
+		GlobalFlags []struct{ Name, Default string }
+		Commands    []struct {
+			Command, Usage, Description string
+			Flags                       []struct {
+				Name, Short, Default string
+				Required             bool
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(newHarness(t).mustRun("", "commands")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.GlobalFlags) != 2 || got.GlobalFlags[0].Default != "json" {
+		t.Errorf("global flags %+v", got.GlobalFlags)
+	}
+	seen := map[string]bool{}
+	for _, c := range got.Commands {
+		seen[c.Command] = true
+		for _, f := range c.Flags {
+			switch c.Command + " " + f.Name {
+			case "mako talk --image":
+				seen["required"] = f.Required
+			case "mako image --yes":
+				seen["short"] = f.Short == "-y"
+			case "mako image --help", "mako image --output":
+				t.Errorf("%s lists %s", c.Command, f.Name)
+			}
+		}
+	}
+	for _, want := range []string{"mako image", "mako video", "mako video edit join", "mako jobs wait", "mako characters voice set", "required", "short"} {
+		if !seen[want] {
+			t.Errorf("no %s", want)
+		}
+	}
+	for _, group := range []string{"mako jobs", "mako video edit", "mako completion", "mako help"} {
+		if seen[group] {
+			t.Errorf("lists %s", group)
+		}
 	}
 }

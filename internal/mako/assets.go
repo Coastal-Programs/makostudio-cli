@@ -27,6 +27,29 @@ func (r *Raw[T]) UnmarshalJSON(b []byte) error {
 // MarshalJSON writes the object as the server sent it.
 func (r Raw[T]) MarshalJSON() ([]byte, error) { return r.raw, nil }
 
+// With returns a copy with fields replaced or added, and the rest as sent.
+func (r Raw[T]) With(fields map[string]any) (*Raw[T], error) {
+	all := map[string]json.RawMessage{}
+	if r.raw != nil {
+		if err := json.Unmarshal(r.raw, &all); err != nil {
+			return nil, fmt.Errorf("reading the answer: %w", err)
+		}
+	}
+	for name, value := range fields {
+		b, err := json.Marshal(value)
+		if err != nil {
+			return nil, fmt.Errorf("encoding %s: %w", name, err)
+		}
+		all[name] = b
+	}
+	b, err := json.Marshal(all)
+	if err != nil {
+		return nil, fmt.Errorf("encoding the answer: %w", err)
+	}
+	var out Raw[T]
+	return &out, json.Unmarshal(b, &out)
+}
+
 // Asset is one item in the library.
 type Asset struct {
 	Key       string  `json:"key"`
@@ -112,7 +135,7 @@ func ParseAssetRef(s string) (AssetRef, error) {
 	if u := strings.TrimPrefix(s, "file:"); storedURL.MatchString(u) {
 		return AssetRef{Type: "file", URL: u}, nil
 	}
-	return AssetRef{}, fmt.Errorf("%q isn't an asset. Use a key from: mako assets list", Redact(s))
+	return AssetRef{}, inputErrorf("%q isn't an asset. Use a key from: mako assets list", Redact(s))
 }
 
 // Key names the item the way the asset list does.

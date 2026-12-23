@@ -1,8 +1,6 @@
 package commands
 
 import (
-	"errors"
-	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
@@ -76,9 +74,12 @@ func newJobsGetCmd(a *App) *cobra.Command {
 func newJobsWaitCmd(a *App) *cobra.Command {
 	var o waitOpts
 	cmd := &cobra.Command{
-		Use:   "wait <id>",
-		Short: "Wait for a job to finish",
-		Args:  cobra.ExactArgs(1),
+		Use:   "wait <id>...",
+		Short: "Wait for jobs to finish",
+		Long: `Wait for jobs to finish. It only looks, so it is always safe to run again.
+
+One job prints that job. Several print a list, and one that fails doesn't stop the rest.`,
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := o.prepare(); err != nil {
 				return err
@@ -87,11 +88,18 @@ func newJobsWaitCmd(a *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			job, err := s.Job(cmd.Context(), args[0])
+			ctx := cmd.Context()
+			if len(args) > 1 {
+				return a.awaitAll(ctx, s, args, o.out)
+			}
+			job, err := s.Job(ctx, args[0])
 			if err != nil {
 				return err
 			}
-			return a.finish(cmd.Context(), s, job, o)
+			if job, err = a.await(ctx, s, job); err != nil {
+				return err
+			}
+			return a.printFinished(ctx, s, job, o.out)
 		},
 	}
 	o.flags(cmd, false)
@@ -116,6 +124,10 @@ the price you agreed to. Without a run, it lists the ones that never got an answ
 			ctx := cmd.Context()
 			s, err := a.open(ctx)
 			if err != nil {
+				// This try sent nothing, but the first one may have been paid for.
+				if len(args) == 1 && !discard && ExitCode(err) == ExitUnavailable && isSavedRun(args[0]) {
+					return a.stillLost(args[0], err)
+				}
 				return err
 			}
 			runs, err := a.lostRuns(s)
@@ -124,13 +136,13 @@ the price you agreed to. Without a run, it lists the ones that never got an answ
 			}
 			if len(args) == 0 {
 				if discard {
-					return errors.New("say which run to discard")
+					return usagef("say which run to discard")
 				}
 				return a.printRuns(runs)
 			}
 			i := slices.IndexFunc(runs, func(r config.Run) bool { return r.ID == args[0] })
 			if i < 0 {
-				return fmt.Errorf("no run %s is waiting in %s. See: mako jobs resume, or mako jobs list", mako.Redact(args[0]), s.me.Workspace.Name)
+				return failf(ExitNotFound, "no run %s is waiting in %s. See: mako jobs resume, or mako jobs list", mako.Redact(args[0]), s.me.Workspace.Name)
 			}
 			run := runs[i]
 			if discard {
@@ -143,6 +155,9 @@ the price you agreed to. Without a run, it lists the ones that never got an answ
 			// billing, and says nothing about the first try.
 			job, err := s.Submit(ctx, run.Kind, run.Input, run.ID)
 			if err != nil {
+				if !refused(err) {
+					err = a.stillLost(run.ID, err)
+				}
 				return err
 			}
 			_ = run.Delete()
@@ -152,6 +167,17 @@ the price you agreed to. Without a run, it lists the ones that never got an answ
 	o.flags(cmd, true)
 	cmd.Flags().BoolVar(&discard, "discard", false, "Forget the run instead. This doesn't stop it if it did start")
 	return cmd
+}
+
+func isSavedRun(id string) bool {
+	runs, _ := config.Runs()
+	return slices.ContainsFunc(runs, func(r config.Run) bool { return r.ID == id })
+}
+
+// stillLost is for a resume that didn't find out how the first try went.
+func (a *App) stillLost(runID string, err error) error {
+	a.notef("Still no clear answer, so it may have started. The run is kept. Try again without paying twice: mako jobs resume %s", runID)
+	return withExit(ExitUnknown, "", err)
 }
 
 func (a *App) printRuns(runs []config.Run) error {

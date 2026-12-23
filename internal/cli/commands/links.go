@@ -1,8 +1,6 @@
 package commands
 
 import (
-	"errors"
-
 	"github.com/jakeschepis/makostudio-cli/internal/mako"
 	"github.com/spf13/cobra"
 )
@@ -83,13 +81,13 @@ mako products preview <link>`,
 			}
 			switch {
 			case in.Name == "":
-				return errors.New("the page has no product name. Add --name")
+				return usagef("the page has no product name. Add --name")
 			case len(in.PhotoURLs) == 0:
-				return errors.New("the page has no photos we can use. Add --photo, or use: mako products create")
+				return usagef("the page has no photos we can use. Add --photo, or use: mako products create")
 			}
 			out, err := c.ImportLink(ctx, in)
 			if err != nil {
-				return err
+				return lostAnswer(err)
 			}
 			if n := len(out.FailedPhotos); n > 0 {
 				a.notef("%d of %d photos couldn't be saved.", n, len(in.PhotoURLs))

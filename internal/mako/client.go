@@ -45,13 +45,13 @@ type Client struct {
 func ParseURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" || u.Hostname() == "" {
-		return nil, fmt.Errorf("%q isn't a web address. Use one like https://my.makostudio.app", Redact(raw))
+		return nil, inputErrorf("%q isn't a web address. Use one like https://my.makostudio.app", Redact(raw))
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
-		return nil, errors.New("use only the start of the web address, like https://my.makostudio.app")
+		return nil, inputErrorf("use only the start of the web address, like https://my.makostudio.app")
 	}
 	if !secure(u) {
-		return nil, errors.New("the web address must start with https:// (http:// only works for localhost)")
+		return nil, inputErrorf("the web address must start with https:// (http:// only works for localhost)")
 	}
 	return &url.URL{Scheme: strings.ToLower(u.Scheme), Host: strings.ToLower(u.Host)}, nil
 }

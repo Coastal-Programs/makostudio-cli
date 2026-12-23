@@ -48,7 +48,7 @@ func oneOf(flag, value string, allowed ...string) error {
 	if value == "" || slices.Contains(allowed, value) {
 		return nil
 	}
-	return fmt.Errorf("--%s must be one of: %s", flag, strings.Join(allowed, ", "))
+	return usagef("--%s must be one of: %s", flag, strings.Join(allowed, ", "))
 }
 
 func newAssetsListCmd(a *App) *cobra.Command {
@@ -68,7 +68,7 @@ func newAssetsListCmd(a *App) *cobra.Command {
 				return err
 			}
 			if limit < 1 || limit > 100 {
-				return errors.New("--limit must be from 1 to 100")
+				return usagef("--limit must be from 1 to 100")
 			}
 			q := url.Values{"limit": {strconv.Itoa(limit)}}
 			for name, value := range map[string]string{"kind": kind, "source": source, "sort": sort, "q": search, "batchId": batch, "cursor": cursor} {
@@ -141,7 +141,7 @@ func newAssetsDownloadCmd(a *App) *cobra.Command {
 				return err
 			}
 			if err = os.MkdirAll(dir, 0o750); err != nil {
-				return fmt.Errorf("creating the folder: %w", err)
+				return usagef("creating the folder: %w", err)
 			}
 			c, err := a.connect(cmd.Context())
 			if err != nil {
@@ -188,7 +188,7 @@ func newAssetsUploadCmd(a *App) *cobra.Command {
 			return eachItem(cmd.Context(), a, args, func(ctx context.Context, file string) (row, error) {
 				u, err := c.Upload(ctx, file)
 				if err != nil {
-					return row{}, fmt.Errorf("%s: %w", file, err)
+					return row{}, fmt.Errorf("%s: %w", file, lostAnswer(err))
 				}
 				return row{file, "file:" + u, u}, nil
 			})

@@ -2,7 +2,6 @@ package commands
 
 import (
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -22,7 +21,7 @@ const (
 
 func needText(in map[string]any, name, flag string) error {
 	if s, _ := in[name].(string); strings.TrimSpace(s) == "" {
-		return fmt.Errorf("add --%s", flag)
+		return usagef("add --%s", flag)
 	}
 	return nil
 }
@@ -161,9 +160,9 @@ func findModel(cmd *cobra.Command, s *session, kind, id string) (mako.Model, err
 		}
 	}
 	if id == "" {
-		return mako.Model{}, fmt.Errorf("add --model. Choose from: %s", strings.Join(current, ", "))
+		return mako.Model{}, usagef("add --model. Choose from: %s", strings.Join(current, ", "))
 	}
-	return mako.Model{}, fmt.Errorf("there is no %s model %q. Choose from: %s", kind, id, strings.Join(current, ", "))
+	return mako.Model{}, usagef("there is no %s model %q. Choose from: %s", kind, id, strings.Join(current, ", "))
 }
 
 func hasText(in map[string]any, name string) bool {
@@ -229,7 +228,7 @@ func checkMode(given any, model mako.Model, start, end bool) error {
 		return nil
 	}
 	if end && !model.EndFrame {
-		return fmt.Errorf("%s doesn't use an end frame. Take it out, or choose another --model", model.ID)
+		return usagef("%s doesn't use an end frame. Take it out, or choose another --model", model.ID)
 	}
 	mode, _ := given.(string)
 	listed, twoFrames := slices.Contains(model.Modes, mode), slices.Contains(model.Modes, modeFrames)
@@ -246,11 +245,11 @@ func checkMode(given any, model mako.Model, start, end bool) error {
 	}
 	switch {
 	case needStart && !start:
-		return fmt.Errorf("%s needs a start frame. Add --start-image, or imageUrl in --input", model.ID)
+		return usagef("%s needs a start frame. Add --start-image, or imageUrl in --input", model.ID)
 	case needEnd && !end:
-		return fmt.Errorf("%s needs an end frame. Add --end-image, or endImageUrl in --input", model.ID)
+		return usagef("%s needs an end frame. Add --end-image, or endImageUrl in --input", model.ID)
 	case !listed:
-		return fmt.Errorf("%s can't do the mode %q with these frames. It can do: %s", model.ID, mode, strings.Join(model.Modes, ", "))
+		return usagef("%s can't do the mode %q with these frames. It can do: %s", model.ID, mode, strings.Join(model.Modes, ", "))
 	}
 	return nil
 }
@@ -322,7 +321,7 @@ func newSwapCmd(a *App) *cobra.Command {
 			return err
 		}
 		if !hasText(in, "engine") {
-			return errors.New("add --model. Choose one from: mako models --kind swap")
+			return usagef("add --model. Choose one from: mako models --kind swap")
 		}
 		files, err := parseMedia("video", args...)
 		if err != nil {
@@ -363,7 +362,7 @@ func newLastFrameCmd(a *App) *cobra.Command {
 			}
 			u, err := c.LastFrame(cmd.Context(), videoID(args[0]))
 			if err != nil {
-				return err
+				return lostAnswer(err)
 			}
 			return a.print(struct {
 				Key string `json:"key"`
@@ -388,7 +387,7 @@ func newJoinCmd(a *App) *cobra.Command {
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		timed := cmd.Flags().Changed("transition-seconds")
 		if timed && transition == "" {
-			return errors.New("--transition-seconds needs --transition")
+			return usagef("--transition-seconds needs --transition")
 		}
 		return m.runOnClips(cmd, args, func(in map[string]any, urls []string) {
 			in["operation"], in["videoUrls"] = "concat", urls

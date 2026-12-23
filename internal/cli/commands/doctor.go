@@ -29,13 +29,14 @@ type check struct {
 func NewDoctorCmd(a *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
-		Short: "Check the connection, token, billing and connected services",
+		Short: "Check the login, billing, connected services and agent skill",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			checks, err := a.diagnose(cmd.Context())
 			if err != nil {
 				return err
 			}
+			checks = append(checks, skillCheck()...)
 			if err := a.print(checks); err != nil {
 				return err
 			}
@@ -46,7 +47,7 @@ func NewDoctorCmd(a *App) *cobra.Command {
 				}
 			}
 			if failed > 0 {
-				return fmt.Errorf("checks failed: %d", failed)
+				return failf(ExitDoctor, "checks failed: %d", failed)
 			}
 			return nil
 		},

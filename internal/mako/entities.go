@@ -2,7 +2,6 @@ package mako
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -42,7 +41,7 @@ var uuidOnly = regexp.MustCompile("^" + uuidText + "$")
 // itemPath refuses anything but an ID, so a typo can't reach another route.
 func itemPath(base, id, rest string) (string, error) {
 	if !uuidOnly.MatchString(id) {
-		return "", fmt.Errorf("%q isn't an ID. IDs look like 0a1b2c3d-0000-4000-8000-000000000000", Redact(id))
+		return "", inputErrorf("%q isn't an ID. IDs look like 0a1b2c3d-0000-4000-8000-000000000000", Redact(id))
 	}
 	return base + "/" + id + rest, nil
 }
