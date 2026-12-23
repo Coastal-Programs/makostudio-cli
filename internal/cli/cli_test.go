@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +21,7 @@ import (
 var (
 	tokenA = "mako_" + strings.Repeat("a", 43)
 	tokenB = "mako_" + strings.Repeat("b", 43)
+	tokenC = "mako_" + strings.Repeat("c", 43)
 )
 
 // harness is a fake Mako Studio plus a private settings file and keychain.
@@ -29,12 +29,13 @@ type harness struct {
 	t       *testing.T
 	url     string
 	config  string
-	secrets *config.MemorySecrets
+	secrets config.SecretStore
 	tokens  map[string]string // token to workspace name; delete one to revoke it
 	me      map[string]any    // overrides for /api/cli/me
 	revoke  int               // status for DELETE /api/cli/me
 	routes  map[string]http.HandlerFunc
 	tty     bool // someone is there to answer questions
+	browser func(url string) error
 }
 
 func newHarness(t *testing.T) *harness {
@@ -52,6 +53,13 @@ func newHarness(t *testing.T) *harness {
 }
 
 func (h *harness) serve(w http.ResponseWriter, r *http.Request) {
+	if route, ok := h.routes[r.Method+" "+r.URL.Path]; ok && strings.HasPrefix(r.URL.Path, "/api/cli/login") {
+		if r.Header.Get("Authorization") != "" {
+			h.t.Error("a login call carried a token")
+		}
+		route(w, r)
+		return
+	}
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	name, ok := h.tokens[token]
 	if !ok {
@@ -84,6 +92,8 @@ func (h *harness) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(h.revoke)
 		_, _ = io.WriteString(w, `{}`)
+	case "GET /api/cli/jobs":
+		_, _ = io.WriteString(w, `{"data":[],"nextCursor":null,"hasMore":false}`)
 	case "GET /api/cli/models":
 		_, _ = io.WriteString(w, `{"models":[{"kind":"image","id":"i1","name":"One","price":null},{"kind":"video","id":"v1","name":"Two","somethingNew":7}]}`)
 	default:
@@ -94,12 +104,13 @@ func (h *harness) serve(w http.ResponseWriter, r *http.Request) {
 func (h *harness) run(stdin string, args ...string) (stdout, stderr string, err error) {
 	h.t.Helper()
 	var out, errOut bytes.Buffer
-	a := &commands.App{Version: "test", DefaultURL: h.url, Secrets: h.secrets, In: strings.NewReader(stdin), Out: &out, Err: &errOut, Poll: time.Millisecond}
-	if h.tty {
-		a.ReadHidden = func(context.Context) (string, error) { return "", errors.New("not a token prompt") }
+	a := &commands.App{Version: "test", DefaultURL: h.url, Secrets: h.secrets, In: strings.NewReader(stdin), Out: &out, Err: &errOut, Poll: time.Millisecond, Interactive: h.tty,
+		Sleep: func(ctx context.Context, _ time.Duration) error { return ctx.Err() }}
+	if h.browser != nil {
+		a.OpenBrowser = func(_ context.Context, url string) error { return h.browser(url) }
 	}
 	err = Execute(h.t.Context(), a, args)
-	for _, token := range []string{tokenA, tokenB} {
+	for _, token := range []string{tokenA, tokenB, tokenC, deviceSecret} {
 		if strings.Contains(out.String()+errOut.String(), token) {
 			h.t.Errorf("mako %v printed a token", args)
 		}
@@ -127,8 +138,8 @@ func (h *harness) status() string {
 
 func TestLoginSwitchLogout(t *testing.T) {
 	h := newHarness(t)
-	h.mustRun(tokenA+"\n", "auth", "login")
-	h.mustRun(tokenB, "auth", "login")
+	h.login(tokenA)
+	h.login(tokenB)
 	if got := h.status(); got != "Beta" {
 		t.Errorf("after login: %q", got)
 	}
@@ -157,12 +168,12 @@ func TestLoginSwitchLogout(t *testing.T) {
 
 func TestLoginAndUseRefuseWorkspaceFlag(t *testing.T) {
 	h := newHarness(t)
-	// With no token piped in, only a check made before the read gives this error.
-	for _, stdin := range []string{tokenB, ""} {
-		if _, _, err := h.run(stdin, "auth", "login", "-w", "Acme"); err == nil || !strings.Contains(err.Error(), "--workspace") {
-			t.Errorf("login: %v", err)
-		}
+	h.browserLogin(approved(tokenB))
+	h.browser = func(string) error { t.Error("opened a browser"); return nil }
+	if _, _, err := h.run("", "auth", "login", "-w", "Acme"); err == nil || !strings.Contains(err.Error(), "--workspace") {
+		t.Errorf("login: %v", err)
 	}
+	h.browser = nil
 	if _, err := os.Stat(h.config); !os.IsNotExist(err) {
 		t.Errorf("a refused login saved something: %v", err)
 	}
@@ -170,26 +181,13 @@ func TestLoginAndUseRefuseWorkspaceFlag(t *testing.T) {
 		t.Error("a refused login saved the token")
 	}
 
-	h.mustRun(tokenB, "auth", "login")
-	h.mustRun(tokenA, "auth", "login")
+	h.login(tokenB)
+	h.login(tokenA)
 	if _, _, err := h.run("", "auth", "use", "beta", "-w", "Acme"); err == nil || !strings.Contains(err.Error(), "mako auth use") {
 		t.Errorf("use: %v", err)
 	}
 	if got := h.status(); got != "Acme" {
 		t.Errorf("a refused use switched to %q", got)
-	}
-}
-
-func TestLoginRefusesBadTokens(t *testing.T) {
-	h := newHarness(t)
-	delete(h.tokens, tokenB)
-	for name, stdin := range map[string]string{"empty": "", "wrong shape": "hunter2", "revoked": tokenB} {
-		if _, _, err := h.run(stdin, "auth", "login"); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	if _, err := os.Stat(h.config); !os.IsNotExist(err) {
-		t.Errorf("a failed login saved something: %v", err)
 	}
 }
 
@@ -224,7 +222,9 @@ func TestLoginRefusesOtherAPIVersions(t *testing.T) {
 	h := newHarness(t)
 	for version, want := range map[int]string{0: "web address", 2: "Update"} {
 		h.me = map[string]any{"apiVersion": version}
-		if _, _, err := h.run(tokenA, "auth", "login"); err == nil || !strings.Contains(err.Error(), want) {
+		h.tokens[tokenA] = "Acme" // the failed login before this revoked it
+		h.browserLogin(approved(tokenA))
+		if _, _, err := h.run("", "auth", "login"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("version %d: %v", version, err)
 		}
 	}
@@ -232,7 +232,7 @@ func TestLoginRefusesOtherAPIVersions(t *testing.T) {
 
 func TestLogoutForgetsTokenWhenRevokeFails(t *testing.T) {
 	h := newHarness(t)
-	h.mustRun(tokenA, "auth", "login")
+	h.login(tokenA)
 	h.revoke = 500
 	out, errOut, err := h.run("", "auth", "logout")
 	if err != nil || !strings.Contains(out, `"revoked":false`) || !strings.Contains(errOut, "may still work") {
@@ -243,9 +243,42 @@ func TestLogoutForgetsTokenWhenRevokeFails(t *testing.T) {
 	}
 }
 
+func TestLogoutWithQueuedJobs(t *testing.T) {
+	const note = "Those sent with this login will fail"
+	for _, tt := range []struct {
+		name   string
+		status int
+		body   string
+		revoke int
+		notes  bool
+	}{
+		{"queued", 200, jobsPage("running", "queued"), 200, true},
+		{"none queued", 200, jobsPage("running", "succeeded"), 200, false},
+		{"listing fails", 500, `{}`, 200, false},
+		{"revoke fails", 200, jobsPage("queued"), 500, false}, // the jobs can still run
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.login(tokenA)
+			h.routes["GET /api/cli/jobs"] = reply(tt.status, tt.body)
+			h.revoke = tt.revoke
+			_, errOut, err := h.run("", "auth", "logout")
+			if err != nil || strings.Contains(errOut, note) != tt.notes {
+				t.Errorf("err %v, stderr %s", err, errOut)
+			}
+			if _, works := h.tokens[tokenA]; works != (tt.revoke != 200) {
+				t.Errorf("login works: %v", works)
+			}
+			if _, err := h.secrets.Get(h.url + "|id-Acme"); err == nil {
+				t.Error("the token is still in the keychain")
+			}
+		})
+	}
+}
+
 func TestEnvironmentToken(t *testing.T) {
 	h := newHarness(t)
-	h.mustRun(tokenA, "auth", "login")
+	h.login(tokenA)
 	t.Setenv("MAKO_TOKEN", tokenB)
 	if got := h.status(); got != "Beta" {
 		t.Errorf("MAKO_TOKEN not used: %q", got)
@@ -256,6 +289,19 @@ func TestEnvironmentToken(t *testing.T) {
 	h.mustRun("", "auth", "logout")
 	if _, ok := h.tokens[tokenB]; !ok {
 		t.Error("logout revoked MAKO_TOKEN")
+	}
+}
+
+func TestBlankEnvironmentTokenIsNotMentioned(t *testing.T) {
+	h := newHarness(t)
+	t.Setenv("MAKO_TOKEN", " ")
+	h.login(tokenA)
+	h.browserLogin(approved(tokenA))
+	for _, args := range [][]string{{"auth", "login"}, {"auth", "use", "acme"}, {"auth", "logout"}} {
+		_, errOut, err := h.run("", args...)
+		if err != nil || strings.Contains(errOut, "MAKO_TOKEN is") {
+			t.Errorf("mako %v: stderr %q, err %v", args, errOut, err)
+		}
 	}
 }
 
@@ -282,7 +328,7 @@ func TestBadAddressIsNotBlamedOnToken(t *testing.T) {
 
 func TestSavedTokenStaysWithItsServer(t *testing.T) {
 	h := newHarness(t)
-	h.mustRun(tokenA, "auth", "login")
+	h.login(tokenA)
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("the saved token was sent to another server")
 	}))
@@ -295,32 +341,32 @@ func TestSavedTokenStaysWithItsServer(t *testing.T) {
 
 func TestErrorsAreJSON(t *testing.T) {
 	const (
-		updateEnv = "Create a new token in Settings, CLI access and update MAKO_TOKEN"
-		logIn     = "Create a new token in Settings, CLI access, then run: mako auth login"
+		unsetEnv = ". Unset MAKO_TOKEN, then run: mako auth login"
+		logIn    = ". Run: mako auth login"
 	)
 	for _, tt := range []struct {
 		name  string
 		env   string // MAKO_TOKEN
 		saved bool   // log in with tokenB before it is revoked
-		stdin string
 		args  []string
 		want  string
 	}{
-		{"MAKO_TOKEN", tokenB, false, "", []string{"models"}, updateEnv},
-		{"MAKO_TOKEN over a saved login", tokenB, true, "", []string{"auth", "status"}, updateEnv},
-		{"saved login", "", true, "", []string{"models"}, logIn},
-		{"saved login, blank MAKO_TOKEN", " ", true, "", []string{"models"}, logIn},
-		{"pasted token", "", false, tokenB, []string{"auth", "login"}, logIn},
-		{"pasted token with MAKO_TOKEN set", tokenA, false, tokenB, []string{"auth", "login"}, logIn},
+		{"MAKO_TOKEN", tokenB, false, []string{"models"}, unsetEnv},
+		{"MAKO_TOKEN over a saved login", tokenB, true, []string{"auth", "status"}, unsetEnv},
+		{"saved login", "", true, []string{"models"}, logIn},
+		{"saved login, blank MAKO_TOKEN", " ", true, []string{"models"}, logIn},
+		{"new login", "", false, []string{"auth", "login"}, logIn},
+		{"new login with MAKO_TOKEN set", tokenA, false, []string{"auth", "login"}, logIn},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newHarness(t)
 			if tt.saved {
-				h.mustRun(tokenB, "auth", "login")
+				h.login(tokenB)
 			}
 			t.Setenv("MAKO_TOKEN", tt.env)
 			delete(h.tokens, tokenB)
-			out, errOut, err := h.run(tt.stdin, tt.args...)
+			h.browserLogin(approved(tokenB))
+			out, errOut, err := h.run("", tt.args...)
 			if err == nil || out != "" {
 				t.Errorf("out %q, err %v", out, err)
 			}
@@ -328,7 +374,8 @@ func TestErrorsAreJSON(t *testing.T) {
 				Error, Code string
 				Status      int
 			}
-			if err := json.Unmarshal([]byte(errOut), &f); err != nil {
+			_, failure, _ := strings.Cut("\n"+errOut, "\n{") // a login prints notes first
+			if err := json.Unmarshal([]byte("{"+failure), &f); err != nil {
 				t.Fatalf("%v: %s", err, errOut)
 			}
 			if f.Code != "TOKEN_INVALID" || f.Status != 401 || !strings.HasSuffix(f.Error, tt.want) {
@@ -338,14 +385,23 @@ func TestErrorsAreJSON(t *testing.T) {
 	}
 }
 
+func TestMissingPermissionSaysToLogInAgain(t *testing.T) {
+	h := newHarness(t)
+	h.login(tokenA)
+	h.routes["GET /api/assets"] = reply(403, `{"error":"This needs the write permission.","code":"TOKEN_SCOPE"}`)
+	if _, errOut, err := h.run("", "assets", "list"); err == nil || !strings.Contains(errOut, "permission. Run: mako auth login") {
+		t.Errorf("err %v, stderr %s", err, errOut)
+	}
+}
+
 func TestDoctorSaysHowToReplaceToken(t *testing.T) {
 	for _, tt := range []struct{ name, env, want string }{
-		{"MAKO_TOKEN", tokenB, " and update MAKO_TOKEN"},
-		{"saved login", "", ", then run: mako auth login"},
+		{"MAKO_TOKEN", tokenB, ". Unset MAKO_TOKEN, then run: mako auth login"},
+		{"saved login", "", ". Run: mako auth login"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newHarness(t)
-			h.mustRun(tokenB, "auth", "login")
+			h.login(tokenB)
 			t.Setenv("MAKO_TOKEN", tt.env)
 			delete(h.tokens, tokenB)
 			out, _, err := h.run("", "doctor")
@@ -357,7 +413,7 @@ func TestDoctorSaysHowToReplaceToken(t *testing.T) {
 				t.Fatalf("%v: %s", err, out)
 			}
 			last := checks[len(checks)-1]
-			if last.Check != "token" || !strings.HasSuffix(last.Message, "Settings, CLI access"+tt.want) {
+			if last.Check != "token" || !strings.HasSuffix(last.Message, tt.want) {
 				t.Errorf("got %+v, want it to end %q", last, tt.want)
 			}
 		})
@@ -435,27 +491,13 @@ func TestModelsRefusesNewerAPIVersion(t *testing.T) {
 	}
 }
 
-func TestInterruptedLoginStops(t *testing.T) {
-	h := newHarness(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	var out, errOut bytes.Buffer
-	a := &commands.App{Version: "test", DefaultURL: h.url, Secrets: h.secrets, Out: &out, Err: &errOut,
-		ReadHidden: func(ctx context.Context) (string, error) { cancel(); return "", ctx.Err() }}
-	err := Execute(ctx, a, []string{"auth", "login"})
-	if err == nil || !strings.Contains(errOut.String(), `"error": "stopped"`) {
-		t.Errorf("err %v, stderr %s", err, errOut.String())
-	}
-	if _, err := os.Stat(h.config); !os.IsNotExist(err) {
-		t.Error(fmt.Sprint("saved after being stopped: ", err))
-	}
-}
-
 type readerFunc func([]byte) (int, error)
 
 func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 
-func TestInterruptedPipedLoginStops(t *testing.T) {
+func TestInterruptedReadStops(t *testing.T) {
 	h := newHarness(t)
+	t.Setenv("MAKO_TOKEN", tokenA)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	pr, pw := io.Pipe()
@@ -465,16 +507,13 @@ func TestInterruptedPipedLoginStops(t *testing.T) {
 	var out, errOut bytes.Buffer
 	a := &commands.App{Version: "test", DefaultURL: h.url, Secrets: h.secrets, In: in, Out: &out, Err: &errOut}
 	done := make(chan error, 1)
-	go func() { done <- Execute(ctx, a, []string{"auth", "login"}) }()
+	go func() { done <- Execute(ctx, a, []string{"quotes", "create", "-"}) }()
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) || !strings.Contains(errOut.String(), `"error": "stopped"`) {
 			t.Errorf("err %v, stderr %s", err, errOut.String())
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("login kept waiting for a silent pipe after being stopped")
-	}
-	if _, err := os.Stat(h.config); !os.IsNotExist(err) {
-		t.Error(fmt.Sprint("saved after being stopped: ", err))
+		t.Fatal("mako kept waiting for a silent pipe after being stopped")
 	}
 }

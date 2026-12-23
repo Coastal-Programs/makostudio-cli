@@ -145,8 +145,8 @@ func TestMissingPermissionOrKeyUploadsNothing(t *testing.T) {
 		want string
 		args []string
 	}{
-		{readOnly, "Settings, CLI access", image},
-		{readOnly, "Settings, CLI access", []string{"video", "edit", "trim", movie}},
+		{readOnly, "Create permission. Unset MAKO_TOKEN, then run: mako auth login", image},
+		{readOnly, "Create permission. Unset MAKO_TOKEN, then run: mako auth login", []string{"video", "edit", "trim", movie}},
 		{noFal, "Add one in Settings, Connections", image},
 		{member, "Ask a workspace owner", image},
 		{noFal, "fal key", []string{"video", "--prompt", "x", "--model", "k4", "--start-image", photo}},

@@ -65,7 +65,7 @@ func (a *App) confirm(ctx context.Context, yes bool, question string) error {
 	if yes {
 		return nil
 	}
-	if a.ReadHidden == nil { // not a terminal, so nobody can answer
+	if !a.Interactive {
 		return fmt.Errorf("%s Add --yes to go ahead", question)
 	}
 	_, _ = fmt.Fprintf(a.Err, "%s [y/N] ", question)

@@ -78,21 +78,26 @@ func New(address, token, version string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := CheckToken(token); err != nil {
+	if err := checkToken(token); err != nil {
 		return nil, err
 	}
+	return newClient(base, token, version), nil
+}
+
+// newClient takes an empty token for the calls that come before a login.
+func newClient(base *url.URL, token, version string) *Client {
 	c := &Client{
 		base:          base,
 		token:         token,
 		userAgent:     "mako-cli/" + version,
 		backoff:       []time.Duration{500 * time.Millisecond, time.Second},
-		sleep:         sleep,
+		sleep:         Sleep,
 		firstByteWait: defaultTimeout,
 	}
 	// An API call never needs a redirect, and following one could turn a POST into a GET.
 	c.api = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	c.files = &http.Client{CheckRedirect: c.checkFileRedirect}
-	return c, nil
+	return c
 }
 
 // checkFileRedirect lets a download move to file storage without taking the token
@@ -117,7 +122,8 @@ type Request struct {
 	Method string
 	Path   string // starts with /api/; escape any IDs in it
 	Query  url.Values
-	Body   any // sent as JSON when not nil
+	Body   any        // sent as JSON when not nil
+	Form   url.Values // sent as a form instead of Body when not nil
 	// IdempotencyKey makes a write safe to retry. Without one, a write is sent once
 	// unless the server refused it with 429.
 	IdempotencyKey string
@@ -127,7 +133,9 @@ type Request struct {
 // Do sends r and decodes the JSON answer into out, which may be nil.
 func (c *Client) Do(ctx context.Context, r Request, out any) error {
 	var payload []byte
-	if r.Body != nil {
+	if r.Form != nil {
+		payload = []byte(r.Form.Encode())
+	} else if r.Body != nil {
 		var err error
 		if payload, err = json.Marshal(r.Body); err != nil {
 			return fmt.Errorf("encoding the request: %w", err)
@@ -192,9 +200,13 @@ func (c *Client) newRequest(ctx context.Context, r Request, payload []byte) (*ht
 	if !sameOrigin(req.URL, c.base) {
 		return nil, errors.New("refusing to send the token to another address")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
 	req.Header.Set("User-Agent", c.userAgent)
-	if payload != nil {
+	if r.Form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	} else if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if r.IdempotencyKey != "" {
@@ -291,7 +303,8 @@ func (b *cancelOnClose) Close() error {
 	return b.ReadCloser.Close()
 }
 
-func sleep(ctx context.Context, d time.Duration) error {
+// Sleep waits for d, or until ctx ends.
+func Sleep(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {

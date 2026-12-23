@@ -10,9 +10,9 @@ var (
 	tokenText  = regexp.MustCompile(`mako_[A-Za-z0-9_-]{16,}`)
 )
 
-// CheckToken catches paste mistakes before anything is sent. The error never
+// checkToken catches wrong values before anything is sent. The error never
 // repeats the value.
-func CheckToken(token string) error {
+func checkToken(token string) error {
 	if !tokenShape.MatchString(token) {
 		return errors.New("that isn't a Mako access token. It starts with mako_ and is 48 characters long")
 	}

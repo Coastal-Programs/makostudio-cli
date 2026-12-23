@@ -124,6 +124,18 @@ func TestDefaultPath(t *testing.T) {
 	}
 }
 
+func TestKeychainErrors(t *testing.T) {
+	cause := errors.New("no keychain here")
+	keyring.MockInitWithError(cause)
+	t.Cleanup(keyring.MockInit)
+	_, getErr := Keychain{}.Get("k")
+	for name, err := range map[string]error{"get": getErr, "set": Keychain{}.Set("k", "v")} {
+		if !errors.Is(err, cause) || !strings.Contains(err.Error(), "needs a working system keychain") || strings.Contains(err.Error(), "MAKO_TOKEN") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestSecretStores(t *testing.T) {
 	keyring.MockInit() // in-memory; the real keychain is never touched
 	for name, s := range map[string]SecretStore{"keychain": Keychain{}, "memory": &MemorySecrets{}} {

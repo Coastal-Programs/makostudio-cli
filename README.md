@@ -14,25 +14,24 @@ make install
 
 ## Sign in
 
-Create a token in Mako Studio under Settings, CLI access, then paste it when asked:
-
 ```bash
 mako auth login
 mako doctor
 ```
 
-For scripts and CI, set `MAKO_TOKEN` instead.
+Your browser opens. Check that the page shows the same code as your terminal, choose a workspace and click Approve. Over SSH, `mako` prints a link you can open on any device. Logins need the system keychain, so a Linux server without one can't log in yet.
+
+Each login belongs to one workspace and lasts 90 days. Log in again to add another workspace, then switch with `mako auth use`, or add `--workspace <name>` to one command. `mako auth logout` disconnects this computer. You can also do that in Mako Studio under Settings, CLI access.
 
 ## Settings
 
 | Variable | What it does |
 |---|---|
-| `MAKO_TOKEN` | Access token to use instead of a saved login |
-| `MAKO_API_URL` | Mako Studio address for `mako auth login` and `MAKO_TOKEN`, for example `http://localhost:3000` |
+| `MAKO_API_URL` | Mako Studio address for `mako auth login`, for example `http://localhost:3000` |
 | `MAKO_CONFIG` | Full path to the settings file (`.json`). Default: `~/.config/mako/config.json` |
 
 `MAKO_API_URL` doesn't move a saved login to another server. If it differs from the address the login was saved with, commands stop with an error. Unset it, or run `mako auth login` for the new address.
 
-Tokens are kept in the system keychain, never in the settings file. That file holds each saved workspace's ID, name, address and token name, and which workspace is current.
+Logins are kept in the system keychain, never in the settings file. That file holds each saved workspace's ID, name, address and computer name, and which workspace is current.
 
-Before `mako` sends a job, it saves it in a `runs` folder beside the settings file, so a lost answer can't lead to paying twice. Each file holds the server address, workspace ID, user ID, job kind and full input, including your prompt text, but never the token. Only your user account can read it. The file is removed once Mako Studio accepts or refuses the job. If no clear answer comes back, it stays: `mako jobs resume` lists these runs for the current login, and `mako jobs resume <run>` finishes one. From then on the file is only removed once there is a job, or when you add `--discard`, which doesn't stop a job that did start. `mako workflows run` doesn't use this folder.
+Before `mako` sends a job, it saves it in a `runs` folder beside the settings file, so a lost answer can't lead to paying twice. Each file holds the server address, workspace ID, user ID, job kind and full input, including your prompt text, but never your login. Only your user account can read it. The file is removed once Mako Studio accepts or refuses the job. If no clear answer comes back, it stays: `mako jobs resume` lists these runs for the current login, and `mako jobs resume <run>` finishes one. From then on the file is only removed once there is a job, or when you add `--discard`, which doesn't stop a job that did start. `mako workflows run` doesn't use this folder.

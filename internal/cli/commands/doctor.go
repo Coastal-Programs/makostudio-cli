@@ -98,7 +98,7 @@ func tokenCheck(me *mako.Me, now time.Time) check {
 		c.Message += ", expires " + exp.Local().Format("2 Jan 2006")
 		if exp.Sub(now) < expiryWarning {
 			c.Status = statusWarn
-			c.Message += ". Create a new one soon in Settings, CLI access"
+			c.Message += ". Log in again soon. " + logInAgain()
 		}
 	}
 	return c
@@ -112,7 +112,7 @@ func scopeCheck(me *mako.Me) check {
 		}
 	}
 	if len(missing) > 0 {
-		return check{"permissions", statusWarn, fmt.Sprintf("This token can't: %v", missing)}
+		return check{"permissions", statusWarn, fmt.Sprintf("This login can't: %v. %s", missing, logInAgain())}
 	}
 	return check{"permissions", statusOK, "read, write, create"}
 }

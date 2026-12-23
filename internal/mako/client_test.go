@@ -52,11 +52,11 @@ func TestParseURL(t *testing.T) {
 }
 
 func TestCheckTokenNeverRepeatsTheValue(t *testing.T) {
-	if err := CheckToken(testToken); err != nil {
+	if err := checkToken(testToken); err != nil {
 		t.Errorf("valid token refused: %v", err)
 	}
 	for _, bad := range []string{"", "hunter2secret", testToken + "a", testToken[:20], testToken + "\n"} {
-		err := CheckToken(bad)
+		err := checkToken(bad)
 		if err == nil {
 			t.Errorf("%q accepted", bad)
 		} else if bad != "" && strings.Contains(err.Error(), bad) {

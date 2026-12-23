@@ -23,6 +23,8 @@ make tidy
 
 - The API contract is `../makostudio/docs/cli-api.md`. Match it; don't guess. `GET /api/cli/me` returns `apiVersion`, checked against `mako.APIVersion`.
 - Results go to stdout. Errors go to stderr as JSON. Notes and prompts go to stderr.
+- `mako auth login` is the only way to log in. It uses the browser and follows RFC 8628 (`internal/mako/login.go`). Never ask people to create or copy a token. `MAKO_TOKEN` still works, but the README leaves it out.
+- Logging in again revokes the login it replaces, unless jobs are still queued.
 - Tokens live in the system keychain or `MAKO_TOKEN`. Never a flag, a file, a log or an error message.
 - A saved token is only sent to the address it was saved with. API calls refuse redirects; downloads follow them but drop the token when the origin changes.
 - Never retry a write without an `Idempotency-Key`: it could charge the user twice.

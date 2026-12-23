@@ -3,8 +3,8 @@ package commands
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -19,6 +19,12 @@ func NewAuthCmd(a *App) *cobra.Command {
 	return newGroup("auth", "Log in and choose a workspace",
 		newLoginCmd(a), newLogoutCmd(a), newStatusCmd(a), newUseCmd(a))
 }
+
+const (
+	maxDeviceName = 60 // the server's limit
+	queueCheck    = 15 * time.Second
+	discardWait   = 10 * time.Second
+)
 
 type loginResult struct {
 	Workspace   string     `json:"workspace"`
@@ -41,21 +47,21 @@ func newLoginCmd(a *App) *cobra.Command {
 	var address string
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Save an access token",
-		Long: `Save an access token for one workspace.
+		Short: "Log in with your browser",
+		Long: `Log in with your browser. Check that the page shows the same code as your terminal,
+choose a workspace and approve it. You can open the link on another device.
 
-Create the token in Mako Studio under Settings, CLI access, then paste it when asked.
-Scripts can pipe it in instead: mako auth login < token.txt`,
-		// The default message repeats the argument, which may be a token.
+Logging in to the same workspace again replaces the login saved here.`,
+		// The default message repeats the argument, which may be a secret.
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) > 0 {
-				return errors.New("don't put the token in the command, because it stays in your shell history. Run mako auth login and paste it when asked")
+				return errors.New("this takes no arguments. Run: mako auth login")
 			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if a.Workspace != "" {
-				return errors.New("the token decides the workspace. Leave out --workspace")
+				return errors.New("logging in decides the workspace. Leave out --workspace")
 			}
 			if address == "" {
 				address = os.Getenv("MAKO_API_URL")
@@ -79,7 +85,11 @@ func (a *App) login(ctx context.Context, address string) error {
 	if err != nil {
 		return err
 	}
-	token, err := a.readToken(ctx, u.String())
+	// Nothing is stored under "check". Reading it finds a missing keychain before anyone approves a login.
+	if _, err = a.Secrets.Get("check"); err != nil && !errors.Is(err, config.ErrSecretNotFound) {
+		return err
+	}
+	token, err := a.browserToken(ctx, u.String())
 	if err != nil {
 		return err
 	}
@@ -89,38 +99,117 @@ func (a *App) login(ctx context.Context, address string) error {
 	}
 	me, err := c.Me(ctx)
 	if err != nil {
-		return pastedTokenError{err}
+		discardNewToken(ctx, c)
+		return newTokenError{err}
 	}
 	ws := config.Workspace{ID: me.Workspace.ID, Name: me.Workspace.Name, URL: u.String(), TokenName: me.Token.Name}
+	replaced, _ := a.Secrets.Get(ws.Key()) // most logins replace nothing
 	if err := a.Secrets.Set(ws.Key(), token); err != nil {
+		discardNewToken(ctx, c)
 		return err
 	}
 	cfg.Put(ws)
 	if err := cfg.Save(); err != nil {
+		// The older login was not revoked yet, so putting it back keeps it working.
+		if replaced != "" {
+			_ = a.Secrets.Set(ws.Key(), replaced)
+		} else {
+			_ = a.Secrets.Delete(ws.Key())
+		}
+		discardNewToken(ctx, c)
 		return err
 	}
-	if os.Getenv(envToken) != "" {
+	if replaced != "" && replaced != token {
+		a.disconnectReplaced(ctx, ws.URL, replaced)
+	}
+	if tokenFromEnv() != "" {
 		a.notef("Note: MAKO_TOKEN is set, so commands will use it instead of this login.")
 	}
 	return a.print(describeLogin(me, u.String()))
 }
 
-func (a *App) readToken(ctx context.Context, address string) (string, error) {
-	if a.ReadHidden != nil {
-		_, _ = fmt.Fprintf(a.Err, "Paste your access token for %s: ", address)
-		token, err := a.ReadHidden(ctx)
-		a.notef("")
-		return strings.TrimSpace(token), err
+// discardNewToken ends a token that a failed login can't keep, even after Ctrl-C.
+func discardNewToken(ctx context.Context, c *mako.Client) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discardWait)
+	defer cancel()
+	_ = c.RevokeToken(ctx) // best effort: the login's own error matters more
+}
+
+// disconnectReplaced leaves the old login working while jobs are queued, because
+// the server checks the token that sent a job again when its turn comes. It asks with
+// the old login, which may be another person's: people only see their own jobs.
+func (a *App) disconnectReplaced(ctx context.Context, address, replaced string) {
+	queued := false
+	c, err := mako.New(address, replaced, a.Version)
+	if err == nil {
+		queued, err = hasQueuedJobs(ctx, c)
 	}
-	return a.readIn(ctx, readLine)
+	var ae *mako.APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
+		return // already revoked or expired
+	}
+	if err != nil {
+		a.notef("Note: couldn't check for queued jobs, so the login this replaced was left connected: %s. Once your jobs finish, you can disconnect it in Settings, CLI access.", mako.Redact(err.Error()))
+		return
+	}
+	if queued {
+		a.notef("Note: jobs are still queued under the old login, so it was left connected. Once they finish, you can disconnect it in Settings, CLI access.")
+		return
+	}
+	if err := a.revoke(ctx, address, replaced); err != nil {
+		a.notef("Warning: you're logged in, but the login this replaced may still work: %s. Disconnect it in Settings, CLI access.", mako.Redact(err.Error()))
+	}
+}
+
+// hasQueuedJobs reads one page. Jobs start oldest first, so queued ones are the newest.
+func hasQueuedJobs(ctx context.Context, c *mako.Client) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, queueCheck)
+	defer cancel()
+	page, err := c.Jobs(ctx, url.Values{"limit": {"100"}})
+	if err != nil {
+		return false, err
+	}
+	for _, job := range page.Data {
+		if job.V.Status == mako.JobQueued {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func deviceName() string {
+	host, _ := os.Hostname()
+	name := []rune(strings.TrimSuffix(host, ".local")) // macOS adds it
+	if len(name) == 0 {
+		return "My computer"
+	}
+	return string(name[:min(len(name), maxDeviceName)])
+}
+
+func (a *App) browserToken(ctx context.Context, address string) (string, error) {
+	l, err := mako.StartLogin(ctx, address, a.Version, deviceName())
+	if err != nil {
+		return "", err
+	}
+	if a.OpenBrowser != nil && a.OpenBrowser(ctx, l.URL) == nil {
+		a.notef("Opening your browser. If it doesn't open, go to:")
+	} else {
+		a.notef("Open this page in your browser:")
+	}
+	a.notef("  %s\n\nCheck that the page shows this code, then approve it: %s\nWaiting...", l.URL, l.Code)
+	return l.Wait(ctx, a.Sleep)
 }
 
 func newLogoutCmd(a *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout",
-		Short: "Revoke the saved token and forget it",
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return a.logout(cmd.Context()) },
+		Short: "Disconnect this computer from a workspace",
+		Long: `Disconnect this computer from a workspace.
+
+Jobs sent with this login that are still queued will fail. Running jobs aren't affected.
+To let queued jobs finish, wait for them before you log out: mako jobs list`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return a.logout(cmd.Context()) },
 	}
 }
 
@@ -134,7 +223,17 @@ func (a *App) logout(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	revokeErr := a.revoke(ctx, ws)
+	token, revokeErr := a.savedToken(ws)
+	if revokeErr == nil {
+		queued := false
+		if c, err := mako.New(ws.URL, token, a.Version); err == nil {
+			queued, _ = hasQueuedJobs(ctx, c) // only for the note, so never in the way of logging out
+		}
+		revokeErr = a.revoke(ctx, ws.URL, token)
+		if queued && revokeErr == nil {
+			a.notef("Note: you still have queued jobs. Those sent with this login will fail.")
+		}
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -146,9 +245,9 @@ func (a *App) logout(ctx context.Context) error {
 		return err
 	}
 	if revokeErr != nil {
-		a.notef("Warning: the token was removed from this computer but may still work: %s. Revoke it in Settings, CLI access.", mako.Redact(revokeErr.Error()))
+		a.notef("Warning: this computer forgot the login, but it may still work: %s. Disconnect it in Settings, CLI access.", mako.Redact(revokeErr.Error()))
 	}
-	if os.Getenv(envToken) != "" {
+	if tokenFromEnv() != "" {
 		a.notef("Note: MAKO_TOKEN is still set, so commands will keep using it.")
 	}
 	return a.print(struct {
@@ -157,12 +256,8 @@ func (a *App) logout(ctx context.Context) error {
 	}{ws.Name, revokeErr == nil})
 }
 
-func (a *App) revoke(ctx context.Context, ws config.Workspace) error {
-	token, err := a.savedToken(ws)
-	if err != nil {
-		return err
-	}
-	c, err := mako.New(ws.URL, token, a.Version)
+func (a *App) revoke(ctx context.Context, address, token string) error {
+	c, err := mako.New(address, token, a.Version)
 	if err != nil {
 		return err
 	}
@@ -232,7 +327,7 @@ func newUseCmd(a *App) *cobra.Command {
 			if err := cfg.Save(); err != nil {
 				return err
 			}
-			if os.Getenv(envToken) != "" {
+			if tokenFromEnv() != "" {
 				a.notef("Note: MAKO_TOKEN is set, so commands will use it instead.")
 			}
 			return a.print(ws)

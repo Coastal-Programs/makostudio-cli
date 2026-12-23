@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,8 @@ const (
 	maxErrorMessage = 500
 	maxBodyWait     = 24 * 60 * 60 // seconds
 )
+
+var oauthCode = regexp.MustCompile(`^[a-z]+(_[a-z]+)+$`)
 
 // APIError is a refusal or failure reported by Mako Studio.
 type APIError struct {
@@ -39,19 +42,14 @@ func (e *APIError) Error() string {
 	return msg
 }
 
-// TokenRefused reports whether a new access token would help. A 401 can also be
-// about a missing key for another service, such as NO_API_KEY.
-func (e *APIError) TokenRefused() bool {
-	return e.Status == http.StatusUnauthorized && (e.Code == "" || e.Code == "TOKEN_INVALID")
+// NeedsLogin reports whether logging in again would help. A 401 can also be about a
+// missing key for another service, such as NO_API_KEY.
+func (e *APIError) NeedsLogin() bool {
+	return e.Code == "TOKEN_SCOPE" || e.Status == http.StatusUnauthorized && (e.Code == "" || e.Code == "TOKEN_INVALID")
 }
 
 func (e *APIError) hint() string {
-	switch {
-	case e.TokenRefused():
-		return "Create a new token in Settings, CLI access"
-	case e.Code == "TOKEN_SCOPE":
-		return "Create a token with the permission this needs in Settings, CLI access"
-	case e.Status == http.StatusTooManyRequests && e.RetryAfter > 0:
+	if e.Status == http.StatusTooManyRequests && e.RetryAfter > 0 {
 		return fmt.Sprintf("Try again in %s", e.RetryAfter.Round(time.Second))
 	}
 	return ""
@@ -84,12 +82,21 @@ func readAPIError(resp *http.Response, now time.Time) *APIError {
 		Retryable *bool  `json:"retryable"`
 		RequestID string `json:"requestId"`
 
+		// Login answers are OAuth errors: a code in error, and maybe words here.
+		Description string `json:"error_description"`
+
 		// Some answers have the wait here instead of in the header.
 		RetryAfter   float64 `json:"retryAfter"` // seconds
 		RetryAfterMs float64 `json:"retryAfterMs"`
 	}
 	if json.Unmarshal(raw, &body) != nil {
 		return e // an HTML page from a proxy, for example: the status says enough
+	}
+	if body.Code == "" && oauthCode.MatchString(body.Error) {
+		body.Code = body.Error
+		if body.Description != "" {
+			body.Error = body.Description
+		}
 	}
 	e.Message = Redact(body.Error)
 	if r := []rune(e.Message); len(r) > maxErrorMessage {

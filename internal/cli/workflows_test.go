@@ -145,8 +145,8 @@ func TestWorkflowRun(t *testing.T) {
 func TestWorkflowNeedsCreatePermission(t *testing.T) {
 	f := newFlowServer(t)
 	f.me = map[string]any{"token": map[string]any{"scopes": []string{"read"}}}
-	f.fails("Settings, CLI access", "workflows", "run", flowID, "--yes")
-	f.fails("Settings, CLI access", "workflows", "resume", flowID)
+	f.fails("Create permission. Unset MAKO_TOKEN, then run: mako auth login", "workflows", "run", flowID, "--yes")
+	f.fails("Create permission. Unset MAKO_TOKEN, then run: mako auth login", "workflows", "resume", flowID)
 	if len(f.starts)+len(f.sent) != 0 {
 		t.Errorf("%d runs and %d steps sent", len(f.starts), len(f.sent))
 	}

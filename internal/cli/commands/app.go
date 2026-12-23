@@ -25,48 +25,25 @@ type App struct {
 	In         io.Reader
 	Out        io.Writer
 	Err        io.Writer
-	// ReadHidden reads a line without showing it. Nil when In is not a terminal.
-	ReadHidden func(ctx context.Context) (string, error)
+	// Interactive means someone is at the terminal to answer questions.
+	Interactive bool
+
+	// OpenBrowser may be nil. A failure only means the user opens the link themselves.
+	OpenBrowser func(ctx context.Context, url string) error
 
 	// Set from the global flags.
 	Format    string
 	Workspace string
 
-	Poll time.Duration // first wait between looks at a running job
+	Poll  time.Duration                                    // first wait between looks at a running job
+	Sleep func(ctx context.Context, d time.Duration) error // between looks at a login
 }
 
 // NewApp returns an App wired to the real terminal and keychain.
 func NewApp(version, defaultURL string) *App {
-	a := &App{Version: version, DefaultURL: defaultURL, Secrets: config.Keychain{}, In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Poll: 2 * time.Second}
-	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) { //nolint:gosec // G115: file descriptors are small
-		a.ReadHidden = func(ctx context.Context) (string, error) { return readHidden(ctx, fd) }
-	}
+	a := &App{Version: version, DefaultURL: defaultURL, Secrets: config.Keychain{}, In: os.Stdin, Out: os.Stdout, Err: os.Stderr, OpenBrowser: openBrowser, Poll: 2 * time.Second, Sleep: mako.Sleep}
+	a.Interactive = term.IsTerminal(int(os.Stdin.Fd())) //nolint:gosec // G115: file descriptors are small
 	return a
-}
-
-// readHidden restores the terminal when ctx ends, because term.ReadPassword can't
-// be interrupted and would leave typing invisible.
-func readHidden(ctx context.Context, fd int) (string, error) {
-	state, err := term.GetState(fd)
-	if err != nil {
-		return "", fmt.Errorf("reading the terminal: %w", err)
-	}
-	type result struct {
-		line []byte
-		err  error
-	}
-	done := make(chan result, 1)
-	go func() {
-		line, err := term.ReadPassword(fd)
-		done <- result{line, err}
-	}()
-	select {
-	case r := <-done:
-		return string(r.line), r.err
-	case <-ctx.Done():
-		_ = term.Restore(fd, state)
-		return "", ctx.Err()
-	}
 }
 
 func (a *App) print(data any) error { return output.Print(a.Out, data, output.Format(a.Format)) }
@@ -122,6 +99,8 @@ type login struct {
 
 const envToken = "MAKO_TOKEN" //nolint:gosec // G101: a variable name, not a credential
 
+func tokenFromEnv() string { return strings.TrimSpace(os.Getenv(envToken)) }
+
 // currentLogin picks the token: MAKO_TOKEN first, then the saved workspace. A saved
 // token only ever goes to the address it was saved with.
 func (a *App) currentLogin() (login, error) {
@@ -133,7 +112,7 @@ func (a *App) currentLogin() (login, error) {
 		}
 		address = u.String()
 	}
-	if token := strings.TrimSpace(os.Getenv(envToken)); token != "" {
+	if token := tokenFromEnv(); token != "" {
 		if a.Workspace != "" {
 			return login{}, errors.New("MAKO_TOKEN already decides the workspace. Unset it to use --workspace")
 		}
@@ -160,29 +139,39 @@ func (a *App) currentLogin() (login, error) {
 	return login{token: token, url: ws.URL, source: "keychain"}, nil
 }
 
-// pastedTokenError marks a failure of the token given to auth login, not of MAKO_TOKEN.
-type pastedTokenError struct{ error }
+// newTokenError marks a failure of the token auth login just got, not of MAKO_TOKEN.
+type newTokenError struct{ error }
 
-func (e pastedTokenError) Unwrap() error { return e.error }
+func (e newTokenError) Unwrap() error { return e.error }
 
-// ErrorMessage is err as shown to the user: no secrets, and how to replace a refused token.
+// ErrorMessage is err as shown to the user: no secrets, and how to replace a login that
+// is refused or lacks a permission.
 func ErrorMessage(err error) string {
 	msg := mako.Redact(err.Error())
 	var ae *mako.APIError
-	if !errors.As(err, &ae) || !ae.TokenRefused() {
+	if !errors.As(err, &ae) || !ae.NeedsLogin() {
 		return msg
 	}
-	var pasted pastedTokenError
-	if strings.TrimSpace(os.Getenv(envToken)) != "" && !errors.As(err, &pasted) {
-		return msg + " and update " + envToken
+	msg = strings.TrimRight(msg, ".")
+	var fresh newTokenError
+	if errors.As(err, &fresh) {
+		return msg + ". Run: mako auth login"
 	}
-	return msg + ", then run: mako auth login"
+	return msg + ". " + logInAgain()
+}
+
+// logInAgain says how to replace the login in use. MAKO_TOKEN would win over a new one.
+func logInAgain() string {
+	if tokenFromEnv() != "" {
+		return "Unset " + envToken + ", then run: mako auth login"
+	}
+	return "Run: mako auth login"
 }
 
 func (a *App) savedToken(ws config.Workspace) (string, error) {
 	token, err := a.Secrets.Get(ws.Key())
 	if errors.Is(err, config.ErrSecretNotFound) {
-		return "", fmt.Errorf("the token for %s is missing from the keychain. Run: mako auth login", ws.Name)
+		return "", fmt.Errorf("the login for %s is missing from the keychain. Run: mako auth login", ws.Name)
 	}
 	return token, err
 }

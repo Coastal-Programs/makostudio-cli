@@ -30,7 +30,7 @@ func (Keychain) Get(key string) (string, error) {
 		return "", ErrSecretNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("reading the system keychain (set MAKO_TOKEN if this machine has none): %w", err)
+		return "", fmt.Errorf("mako needs a working system keychain to keep your login, but couldn't read it: %w", err)
 	}
 	return value, nil
 }
@@ -38,7 +38,7 @@ func (Keychain) Get(key string) (string, error) {
 // Set stores value under key.
 func (Keychain) Set(key, value string) error {
 	if err := keyring.Set(keyringService, key, value); err != nil {
-		return fmt.Errorf("saving to the system keychain (set MAKO_TOKEN if this machine has none): %w", err)
+		return fmt.Errorf("mako needs a working system keychain to keep your login, but couldn't save to it: %w", err)
 	}
 	return nil
 }

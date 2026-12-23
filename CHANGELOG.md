@@ -4,7 +4,7 @@
 
 ### Added
 
-- `mako auth` (`login`, `logout`, `status`, `use`), `mako doctor`, `mako models` and `mako version`.
+- `mako auth` (`login` by approving in your browser, `logout`, `status`, `use`), `mako doctor`, `mako models` and `mako version`.
 - `mako assets`: `list`, `download`, `upload`, `delete`, `deleted`, `restore` and `storage`.
 - `mako characters` and `mako products`: `list`, `get`, `create`, `update`, `delete`, `made-with` and `sheet`. Characters also have `voice`, and products `preview` and `import` from a link.
 - `mako prompts`: `list`, `improve`, `create`, `rename` and `delete`.

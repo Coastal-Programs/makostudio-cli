@@ -149,7 +149,7 @@ func (m *maker) input(ctx context.Context) (map[string]any, error) {
 
 // start checks what it can before anything is uploaded.
 func (m *maker) start(ctx context.Context) (*session, error) {
-	if !m.yes && !m.dryRun && m.a.ReadHidden == nil {
+	if !m.yes && !m.dryRun && !m.a.Interactive {
 		return nil, errors.New("this may cost money. Add --yes to go ahead, or --dry-run to only see the price")
 	}
 	if !m.dryRun {
@@ -180,12 +180,12 @@ func (m *maker) start(ctx context.Context) (*session, error) {
 	return s, nil
 }
 
-// needCreate refuses a token that may look but not make anything.
+// needCreate refuses a login that may look but not make anything.
 func (s *session) needCreate() error {
 	if slices.Contains(s.me.Token.Scopes, "create") {
 		return nil
 	}
-	return errors.New("this token doesn't have the Create permission. Make a new token with it in Settings, CLI access")
+	return errors.New("this login doesn't have the Create permission. " + logInAgain())
 }
 
 // run uploads files, shows the price, asks, starts the job and waits for it. fill
