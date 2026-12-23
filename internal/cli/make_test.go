@@ -539,3 +539,37 @@ func TestLastFrame(t *testing.T) {
 		t.Errorf("out %s", out)
 	}
 }
+
+func TestImprovePrompt(t *testing.T) {
+	const path = "POST /api/copilot/improve"
+	args := []string{"prompts", "improve", "-", "--model", "k4", "--start", "image", "--character", samID}
+	s := newStudio(t)
+	sent := 0
+	s.routes[path] = func(w http.ResponseWriter, r *http.Request) {
+		sent++
+		b, _ := io.ReadAll(r.Body)
+		want := `{"prompt":"typed in","targetModel":"k4","settings":{"start":"image"},"characterIds":["` + samID + `"]}`
+		if string(b) != want {
+			t.Errorf("sent %s\nwant %s", b, want)
+		}
+		reply(200, `{"prompt":"Better","provider":"anthropic"}`)(w, r)
+	}
+	if _, _, err := s.run("typed in\n", args...); err == nil || !strings.Contains(err.Error(), "may cost money") || sent != 0 {
+		t.Errorf("without --yes: sent %d, %v", sent, err)
+	}
+	yes := slices.Concat(args, []string{"--yes"})
+	if out := s.mustRun("typed in\n", yes...); !strings.Contains(out, "Better") || sent != 1 {
+		t.Errorf("sent %d, out %s", sent, out)
+	}
+	s.routes[path] = func(w http.ResponseWriter, r *http.Request) {
+		sent++
+		reply(503, `{"error":"Busy","retryable":true}`)(w, r)
+	}
+	if _, _, err := s.run("typed in\n", yes...); err == nil || sent != 2 {
+		t.Errorf("a failed rewrite was sent %d times, %v", sent-1, err)
+	}
+	s.me = map[string]any{"connections": map[string]any{"fal": true}}
+	if _, _, err := s.run("typed in\n", yes...); err == nil || !strings.Contains(err.Error(), "ChatGPT plan or a Claude key") || sent != 2 {
+		t.Errorf("no provider: sent %d, %v", sent, err)
+	}
+}

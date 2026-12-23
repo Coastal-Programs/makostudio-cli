@@ -13,7 +13,7 @@ import (
 // NewPromptsCmd groups the saved prompt commands.
 func NewPromptsCmd(a *App) *cobra.Command {
 	return newGroup("prompts", "Manage saved prompts",
-		newPromptsListCmd(a), newPromptsCreateCmd(a), newPromptsRenameCmd(a), newPromptsDeleteCmd(a))
+		newPromptsListCmd(a), newPromptsImproveCmd(a), newPromptsCreateCmd(a), newPromptsRenameCmd(a), newPromptsDeleteCmd(a))
 }
 
 type promptRow struct {
@@ -70,6 +70,66 @@ func newPromptsListCmd(a *App) *cobra.Command {
 	cmd.Flags().IntVar(&limit, "limit", 50, "Prompts per page, up to 100")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue from nextCursor of an earlier page")
 	cmd.Flags().BoolVar(&all, "all", false, "Get every page")
+	return cmd
+}
+
+func newPromptsImproveCmd(a *App) *cobra.Command {
+	var in mako.ImproveInput
+	var start string
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "improve <prompt>",
+		Short: "Rewrite a prompt for one model",
+		Long: `Rewrite a prompt for one model. Use "-" to read the prompt from stdin. Nothing is saved.
+
+It uses your ChatGPT plan when that is connected, or else the workspace's Claude key, so it
+may cost money. It asks first, and scripts have to pass --yes.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			var err error
+			if in.Prompt, err = a.text(ctx, args[0]); err != nil {
+				return err
+			}
+			if strings.TrimSpace(in.Prompt) == "" {
+				return errors.New("the prompt can't be empty")
+			}
+			if start != "" {
+				in.Settings = map[string]string{"start": start}
+			}
+			s, err := a.open(ctx)
+			if err != nil {
+				return err
+			}
+			if err = s.needCreate(); err != nil {
+				return err
+			}
+			if !s.me.Access.CanCreate {
+				return errors.New("this workspace can't make anything right now. " + s.me.Access.Message)
+			}
+			if !s.me.Connections.ChatGPT && !s.me.Connections.Anthropic {
+				return errors.New("this needs a ChatGPT plan or a Claude key. Connect one in Settings, Connections")
+			}
+			question := "This uses the workspace's Claude key, which may cost money."
+			if s.me.Connections.ChatGPT {
+				question = "This uses your ChatGPT plan."
+			}
+			if err = a.confirm(ctx, yes, question+" Go ahead?"); err != nil {
+				return err
+			}
+			out, err := s.ImprovePrompt(ctx, in)
+			if err != nil {
+				return err
+			}
+			return a.printRows(out, out.V)
+		},
+	}
+	cmd.Flags().StringVar(&in.TargetModel, "model", "", "Image or video model the prompt is for. See: mako models")
+	cmd.Flags().StringVar(&start, "start", "", "What a video starts from: text, image or first-last-frame")
+	cmd.Flags().StringArrayVar(&in.CharacterIDs, "character", nil, "Character ID in the shot. Repeat for more")
+	cmd.Flags().StringArrayVar(&in.ProductIDs, "product", nil, "Product ID in the shot. Repeat for more")
+	yesFlag(cmd, &yes)
+	_ = cmd.MarkFlagRequired("model")
 	return cmd
 }
 

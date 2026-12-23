@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 // Page is one page of a list.
@@ -65,6 +66,35 @@ func (c *Client) RenamePrompt(ctx context.Context, id, title string) error {
 // doesn't exist.
 func (c *Client) DeletePrompt(ctx context.Context, id string) error {
 	return c.changeItem(ctx, http.MethodDelete, promptsPath, id, "", nil)
+}
+
+// Improvement is a rewritten prompt and who wrote it: "anthropic" or "chatgpt".
+type Improvement struct {
+	Prompt   string `json:"prompt"`
+	Provider string `json:"provider"`
+}
+
+// ImproveInput is a draft prompt and what it is for.
+type ImproveInput struct {
+	Prompt       string            `json:"prompt"`
+	TargetModel  string            `json:"targetModel"`
+	Settings     map[string]string `json:"settings,omitempty"`
+	CharacterIDs []string          `json:"characterIds,omitempty"`
+	ProductIDs   []string          `json:"productIds,omitempty"`
+}
+
+// ImprovePrompt rewrites a prompt for one model. It can cost money, so it is only
+// sent once. The server alone gives the model a minute.
+func (c *Client) ImprovePrompt(ctx context.Context, in ImproveInput) (*Raw[Improvement], error) {
+	var out Raw[Improvement]
+	r := Request{Method: http.MethodPost, Path: "/api/copilot/improve", Body: in, Timeout: 2 * time.Minute}
+	if err := c.Do(ctx, r, &out); err != nil {
+		return nil, err
+	}
+	if out.V.Prompt == "" {
+		return nil, errors.New("the server sent no prompt back")
+	}
+	return &out, nil
 }
 
 // Quote is a line for a talking character to say.
