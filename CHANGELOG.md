@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 ### Added
 
 - `mako skill install`, which teaches Claude Code, Codex and other agents to use `mako`. `mako doctor` says when the skill is out of date.
