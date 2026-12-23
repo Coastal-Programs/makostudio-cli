@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jakeschepis/makostudio-cli/internal/mako"
+	"github.com/Coastal-Programs/makostudio-cli/internal/mako"
 	"github.com/spf13/cobra"
 )
 

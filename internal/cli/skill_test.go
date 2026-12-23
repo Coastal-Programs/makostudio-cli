@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jakeschepis/makostudio-cli/internal/cli/commands"
-	"github.com/jakeschepis/makostudio-cli/skills"
+	"github.com/Coastal-Programs/makostudio-cli/internal/cli/commands"
+	"github.com/Coastal-Programs/makostudio-cli/skills"
 )
 
 func (h *harness) install(args ...string) (status, path string) {

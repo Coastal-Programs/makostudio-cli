@@ -3,13 +3,13 @@
   "version": "0.0.0",
   "description": "mako, a command line for Mako Studio. Make images, video and audio, manage your library and run workflows from a terminal, a script or an AI agent.",
   "keywords": ["mako", "mako-studio", "cli", "ai", "image-generation", "video-generation"],
-  "homepage": "https://github.com/jakeschepis/makostudio-cli#readme",
+  "homepage": "https://github.com/Coastal-Programs/makostudio-cli#readme",
   "bugs": {
-    "url": "https://github.com/jakeschepis/makostudio-cli/issues"
+    "url": "https://github.com/Coastal-Programs/makostudio-cli/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jakeschepis/makostudio-cli.git"
+    "url": "git+https://github.com/Coastal-Programs/makostudio-cli.git"
   },
   "license": "MIT",
   "author": "Coastal Programs",

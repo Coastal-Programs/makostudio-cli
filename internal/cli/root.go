@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jakeschepis/makostudio-cli/internal/cli/commands"
-	"github.com/jakeschepis/makostudio-cli/internal/mako"
-	"github.com/jakeschepis/makostudio-cli/pkg/output"
+	"github.com/Coastal-Programs/makostudio-cli/internal/cli/commands"
+	"github.com/Coastal-Programs/makostudio-cli/internal/mako"
+	"github.com/Coastal-Programs/makostudio-cli/pkg/output"
 	"github.com/spf13/cobra"
 )
 

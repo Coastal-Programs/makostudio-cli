@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jakeschepis/makostudio-cli/internal/cli/commands"
+	"github.com/Coastal-Programs/makostudio-cli/internal/cli/commands"
 )
 
 const jobID = "0a1b2c3d-0000-4000-8000-0000000000aa"

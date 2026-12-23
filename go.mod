@@ -1,4 +1,4 @@
-module github.com/jakeschepis/makostudio-cli
+module github.com/Coastal-Programs/makostudio-cli
 
 go 1.27.5
 

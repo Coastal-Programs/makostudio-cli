@@ -40,7 +40,7 @@ The repo must be public. npm can only trust a workflow for a package that alread
    ```bash
    for p in "" -darwin-arm64 -darwin-x64 -linux-arm64 -linux-x64 -win32-x64; do
      npm trust github "@coastal-programs/makostudio-cli$p" --file release.yml \
-       --repo jakeschepis/makostudio-cli --env npm --allow-publish --yes
+       --repo Coastal-Programs/makostudio-cli --env npm --allow-publish --yes
      sleep 2
    done
    ```

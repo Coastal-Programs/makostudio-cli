@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/jakeschepis/makostudio-cli/internal/cli/commands"
+	"github.com/Coastal-Programs/makostudio-cli/internal/cli/commands"
 )
 
 // failure is what a script sees when a command fails.

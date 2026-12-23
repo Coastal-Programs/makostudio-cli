@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jakeschepis/makostudio-cli/skills"
+	"github.com/Coastal-Programs/makostudio-cli/skills"
 	"github.com/spf13/cobra"
 )
 

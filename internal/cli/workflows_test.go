@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jakeschepis/makostudio-cli/internal/cli/commands"
+	"github.com/Coastal-Programs/makostudio-cli/internal/cli/commands"
 )
 
 const (

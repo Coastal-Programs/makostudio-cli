@@ -1,6 +1,43 @@
-# mako
+<div align="center">
+<pre>
+███╗   ███╗ █████╗ ██╗  ██╗ ██████╗      ██████╗██╗     ██╗
+████╗ ████║██╔══██╗██║ ██╔╝██╔═══██╗    ██╔════╝██║     ██║
+██╔████╔██║███████║█████╔╝ ██║   ██║    ██║     ██║     ██║
+██║╚██╔╝██║██╔══██║██╔═██╗ ██║   ██║    ██║     ██║     ██║
+██║ ╚═╝ ██║██║  ██║██║  ██╗╚██████╔╝    ╚██████╗███████╗██║
+╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝      ╚═════╝╚══════╝╚═╝
+</pre>
 
-A command line for [Mako Studio](https://my.makostudio.app). Make images, video and audio, manage your library and run workflows from a terminal, a script or an AI agent.
+<p align="center">
+  <a href="https://github.com/Coastal-Programs/makostudio-cli/actions/workflows/ci.yml">
+    <img src="https://github.com/Coastal-Programs/makostudio-cli/actions/workflows/ci.yml/badge.svg" alt="CI">
+  </a>
+  <a href="https://www.npmjs.com/package/@coastal-programs/makostudio-cli">
+    <img src="https://img.shields.io/npm/v/@coastal-programs/makostudio-cli.svg" alt="npm version">
+  </a>
+  <a href="https://go.dev/">
+    <img src="https://img.shields.io/badge/go-%3E%3D1.27-00ADD8.svg" alt="Go version">
+  </a>
+  <a href="https://github.com/Coastal-Programs/makostudio-cli/blob/main/LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT licence">
+  </a>
+</p>
+
+<p align="center">
+  The official command line for <a href="https://makostudio.app">Mako Studio</a>, built by <a href="https://coastalprograms.com">Coastal Programs</a>.
+</p>
+</div>
+
+> Make images, video and audio, manage your library and run workflows from a terminal, a script or an AI agent.
+
+**Key features:**
+
+- **Price first**: making an image, video or audio shows the price and asks before it spends anything. `--dry-run` only shows the price
+- **Made for AI agents**: a built-in skill for Claude Code and Codex, JSON by default, clear exit codes, and `mako commands` as a machine-readable list
+- **Never pays twice by accident**: if the connection drops, `mako jobs resume` finds the job or starts it at the agreed price
+- **Safe login**: approve it in your browser. Your login stays in the system keychain, never in a file
+- **Everything in one place**: images, video, captions, swaps, voiceovers, talking characters, products and workflows
+- **Runs anywhere**: one Go program for macOS, Linux and Windows
 
 ## Install
 
@@ -8,7 +45,7 @@ A command line for [Mako Studio](https://my.makostudio.app). Make images, video 
 npm install -g @coastal-programs/makostudio-cli
 ```
 
-It runs on macOS, Linux and Windows. The npm package needs Node.js 18 or newer. You can also download a build from [Releases](https://github.com/jakeschepis/makostudio-cli/releases), or run `make install` in a copy of this repo with Go installed.
+It runs on macOS, Linux and Windows. The npm package needs Node.js 18 or newer. You can also download a build from [Releases](https://github.com/Coastal-Programs/makostudio-cli/releases), or run `make install` in a copy of this repo with Go installed.
 
 ## Sign in
 
@@ -66,6 +103,23 @@ mako jobs wait <id> --out .
 To make several things at once, start each one with `--no-wait`, then give `mako jobs wait` all the IDs. One that fails doesn't stop the rest.
 
 Using someone's face or voice, or a product's photos, needs its own flag, such as `--confirm-face-rights`. `--yes` never covers it.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `mako image` | Make images |
+| `mako video` | Make video, or `edit`, `captions`, `swap`, `upgrade` and `last-frame` |
+| `mako voiceover` | Turn a script into speech |
+| `mako talk` | Make a character say a line |
+| `mako models` | Models, with their settings and prices |
+| `mako jobs` | See, wait for and resume jobs |
+| `mako assets` | Find, download, upload and delete files |
+| `mako characters`, `mako products` | Save people and products to use again |
+| `mako prompts`, `mako quotes` | Saved prompts and lines |
+| `mako workflows` | Run, export and import workflows |
+| `mako auth`, `mako doctor` | Log in, and check that everything works |
+| `mako skill install` | Teach an AI agent to use `mako` |
 
 ## Manage your library
 
@@ -132,6 +186,27 @@ Logins are kept in the system keychain, never in the settings file. That file ho
 
 Before `mako` sends a job, it saves it in a `runs` folder beside the settings file, so a lost answer can't lead to paying twice. Each file holds the server address, workspace ID, user ID, job kind and full input, including your prompt text, but never your login. Only your user account can read it. The file is removed once Mako Studio accepts or refuses the job. If no clear answer comes back, it stays: `mako jobs resume` lists these runs for the current login, and `mako jobs resume <run>` finishes one. From then on the file is only removed once there is a job, or when you add `--discard`, which doesn't stop a job that did start. `mako workflows run` doesn't use this folder.
 
+## Build it yourself
+
+With [Go](https://go.dev) 1.27 or newer:
+
+```bash
+git clone https://github.com/Coastal-Programs/makostudio-cli.git
+cd makostudio-cli
+make build    # ./build/mako
+make check    # format, vet, lint and tests
+```
+
+## Help
+
+- Something broken, or an idea: [open an issue](https://github.com/Coastal-Programs/makostudio-cli/issues)
+- A security problem: [report it privately](https://github.com/Coastal-Programs/makostudio-cli/security/advisories/new). Please don't post it in an issue
+- What changed: [CHANGELOG.md](https://github.com/Coastal-Programs/makostudio-cli/blob/main/CHANGELOG.md)
+
+## Who makes it
+
+Mako Studio and `mako` are made by [Coastal Programs](https://coastalprograms.com) in Australia.
+
 ## Licence
 
-[MIT](https://github.com/jakeschepis/makostudio-cli/blob/main/LICENSE)
+[MIT](https://github.com/Coastal-Programs/makostudio-cli/blob/main/LICENSE) © 2026 Coastal Programs

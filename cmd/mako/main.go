@@ -7,8 +7,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/jakeschepis/makostudio-cli/internal/cli"
-	"github.com/jakeschepis/makostudio-cli/internal/cli/commands"
+	"github.com/Coastal-Programs/makostudio-cli/internal/cli"
+	"github.com/Coastal-Programs/makostudio-cli/internal/cli/commands"
 )
 
 // Set at build time with -ldflags "-X main.version=v0.1.0".

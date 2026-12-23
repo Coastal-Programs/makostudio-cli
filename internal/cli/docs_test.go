@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jakeschepis/makostudio-cli/internal/cli/commands"
+	"github.com/Coastal-Programs/makostudio-cli/internal/cli/commands"
 	"github.com/spf13/cobra"
 )
 

@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jakeschepis/makostudio-cli/internal/common/config"
-	"github.com/jakeschepis/makostudio-cli/internal/mako"
+	"github.com/Coastal-Programs/makostudio-cli/internal/common/config"
+	"github.com/Coastal-Programs/makostudio-cli/internal/mako"
 	"github.com/spf13/cobra"
 )
 
