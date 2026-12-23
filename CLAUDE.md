@@ -8,6 +8,7 @@
 make build    # ./build/mako
 make check    # fmt, vet, lint, tests with the race detector
 make tidy
+make package  # release files in dist/, then installs and runs the npm package
 ```
 
 ## Structure
@@ -18,6 +19,7 @@ make tidy
 - `internal/mako/`: API client (`client.go`) and one file per resource
 - `internal/common/config/`: settings file, keychain, and `runs/` beside the settings file (`runs.go`): each job is saved there before it is sent, prompt text included and token never, and removed once the server accepts or refuses it. After a lost answer it stays, so `mako jobs resume` can repeat it under the same `Idempotency-Key`; a refused resume keeps it
 - `pkg/output/`: json, text, table, csv
+- `npm/`: the main npm package. `mako.js` starts the binary from a platform package, which `scripts/build-release.sh` generates
 
 ## Rules
 
@@ -32,3 +34,5 @@ make tidy
 - Models, limits and prices come from the server. Never hardcode them.
 - Tests use `httptest` and an in-memory keychain. Never touch the real keychain or a live server.
 - GitHub Actions are pinned to full commit SHAs.
+- Pushing a `v*` tag publishes to npm and GitHub, and a version can never be reused. Follow `docs/RELEASING.md`. Versions live only in the tag and `CHANGELOG.md`; `npm/package.json` stays at 0.0.0.
+- Add user-facing changes under `## [Unreleased]` in `CHANGELOG.md`.

@@ -8,7 +8,7 @@ LDFLAGS   := -ldflags "-s -w -X main.version=$(VERSION)"
 # an older installed copy refuses to lint newer Go code.
 GOLANGCI  := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
-.PHONY: help build install run tidy fmt vet lint test check clean
+.PHONY: help build install run tidy fmt vet lint test check package clean
 
 ## help: Show available make targets
 help:
@@ -51,6 +51,12 @@ test:
 
 ## check: Run fmt, vet, lint and tests
 check: fmt vet lint test
+
+## package: Build the release files and try the npm package (VERSION=0.0.0-dev)
+package: VERSION := $(if $(filter command line,$(origin VERSION)),$(VERSION),0.0.0-dev)
+package:
+	scripts/build-release.sh $(VERSION)
+	scripts/test-package.sh $(VERSION)
 
 ## clean: Remove build artifacts
 clean:
