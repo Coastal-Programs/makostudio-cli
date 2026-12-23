@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"encoding/json"
 	"io/fs"
 	"regexp"
 	"strings"
@@ -61,4 +62,67 @@ func TestSkillLinksWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Agents copy the example workflow, so its wires have to join steps that are there.
+func TestSkillWorkflowExample(t *testing.T) {
+	raw, err := fs.ReadFile(Files(), "references/building-workflows.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(raw), "```json\n")
+	block, _, _ := strings.Cut(rest, "```")
+	var flow struct {
+		Nodes []struct{ ID, Type string }
+		Edges []struct{ Source, SourceHandle, Target, TargetHandle string }
+	}
+	if err := json.Unmarshal([]byte(block), &flow); err != nil {
+		t.Fatal(err)
+	}
+	ids, lists := map[string]bool{}, 0
+	for _, n := range flow.Nodes {
+		ids[n.ID] = true
+		if n.Type == "iterator" {
+			lists++
+		}
+	}
+	if lists != 1 || len(flow.Edges) == 0 {
+		t.Errorf("%d lists and %d wires", lists, len(flow.Edges))
+	}
+	for _, e := range flow.Edges {
+		if !ids[e.Source] || !ids[e.Target] || e.SourceHandle == "" || e.TargetHandle == "" {
+			t.Errorf("broken wire: %+v", e)
+		}
+	}
+}
+
+// The photo example replaces the picture step, and the app only reads /api/ addresses there.
+func TestSkillWorkflowPhotoExample(t *testing.T) {
+	raw, err := fs.ReadFile(Files(), "references/building-workflows.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(raw), "## Their own photo or clip")
+	_, rest, _ = strings.Cut(rest, "```json\n")
+	block, _, _ := strings.Cut(rest, "```")
+	var part struct {
+		Nodes []struct {
+			ID, Type string
+			Data     struct{ FileType, ImageURL string }
+		}
+		Edges []struct{ Source, SourceHandle, TargetHandle string }
+	}
+	if err := json.Unmarshal([]byte(block), &part); err != nil {
+		t.Fatal(err)
+	}
+	if len(part.Nodes) != 1 || part.Nodes[0].Type != "file" || part.Nodes[0].Data.FileType != "image" ||
+		!strings.HasPrefix(part.Nodes[0].Data.ImageURL, "/api/media/images/") {
+		t.Fatalf("not a photo step: %+v", part.Nodes)
+	}
+	for _, e := range part.Edges {
+		if e.Source == part.Nodes[0].ID && e.SourceHandle == "image" && e.TargetHandle == "firstFrame" {
+			return
+		}
+	}
+	t.Error("the photo isn't wired in as the first frame")
 }

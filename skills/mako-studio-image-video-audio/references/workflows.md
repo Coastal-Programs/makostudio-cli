@@ -1,6 +1,6 @@
 # Workflows
 
-A workflow is a set of steps saved in Mako Studio. People build them in the app, and `mako` runs them.
+A workflow is a set of steps saved in Mako Studio. `mako` runs them. To build or change one, read [building-workflows.md](building-workflows.md) first.
 
 ```bash
 mako workflows list -o table

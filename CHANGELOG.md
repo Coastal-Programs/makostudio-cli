@@ -7,6 +7,11 @@
 - Inside Codex's default sandbox, `mako` said the login was missing and to log in again. It now says the sandbox is in the way (`SANDBOXED`).
 - A lost answer after `products update`, `characters update` or `characters voice set` had uploaded a file now exits 13 instead of 8. Trying again could add the same photo twice.
 
+### Changed
+
+- The agent skill now covers adding products from photos (check what is already there, 30-character names, iPhone photos), pictures that keep the real product, and writing and saving prompts. It also tells agents to use Mako rather than their own image tool.
+- The agent skill now explains how to build a workflow, how to use your own photos (in a video or a workflow), how to find the cheapest price, and that swap and talk ask about rights before the price. Run `mako skill install` again to get it.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added
