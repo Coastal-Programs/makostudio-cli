@@ -143,6 +143,15 @@ func withUploads[T any](ctx context.Context, a *App, c *mako.Client, items []med
 	return use(urls)
 }
 
+// afterUpload marks a lost answer as unknown when local files went up first:
+// running the command again would upload them a second time.
+func afterUpload(items []media, err error) error {
+	if slices.ContainsFunc(items, func(m media) bool { return m.url == "" }) {
+		return lostAnswer(err)
+	}
+	return err
+}
+
 // named is an item as shown before it is deleted.
 type named struct{ id, name string }
 

@@ -341,6 +341,8 @@ func TestLostAnswerAfterSavingIsUnknown(t *testing.T) {
 	character := []string{"characters", "create", "--name", "Sam", "--photo", key, "--confirm-face-rights"}
 	product := []string{"products", "create", "--name", "Hat", "--photo", key}
 	upload := []string{"assets", "upload", photo}
+	addPhoto := []string{"products", "update", joID, "--add-photo", photo}
+	voice := []string{"characters", "voice", "set", samID, file(t, "a.mp3"), "--confirm-voice-rights"}
 	for _, c := range []struct {
 		name, route string
 		answer      http.HandlerFunc
@@ -356,11 +358,19 @@ func TestLostAnswerAfterSavingIsUnknown(t *testing.T) {
 		{"upload", "POST /api/upload", drop, upload, 13, "OUTCOME_UNKNOWN", photo},
 		{"upload for a job", "POST /api/upload", drop, []string{"image", "--prompt", "x", "--image", photo, "--yes"}, 13, "OUTCOME_UNKNOWN", photo},
 		{"last frame", "POST /api/videos/" + videoID + "/last-frame", drop, []string{"video", "last-frame", videoID}, 13, "OUTCOME_UNKNOWN", ""},
+		{"photo added to a product", "PATCH /api/products/" + joID, drop, addPhoto, 13, "OUTCOME_UNKNOWN", ""},
+		{"refused photo", "PATCH /api/products/" + joID, reply(400, `{"error":"Too many"}`), addPhoto, 3, "USAGE", ""},
+		// Nothing was uploaded, and adding the same key twice is harmless.
+		{"key added to a product", "PATCH /api/products/" + joID, drop, []string{"products", "update", joID, "--add-photo", key}, 8, "UNAVAILABLE", ""},
+		{"voice sample", "PUT /api/characters/" + samID + "/voice", drop, voice, 13, "OUTCOME_UNKNOWN", ""},
 		{"refused product", "POST /api/products", reply(400, `{"error":"Name is too long"}`), product, 3, "USAGE", ""},
 		{"full storage", "POST /api/upload", reply(507, `{"error":"Full","code":"STORAGE_LIMIT"}`), upload, 11, "STORAGE_LIMIT", photo},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := newStudio(t)
+			s.routes["GET /api/products/"+joID] = reply(200, jo)
+			s.routes["GET /api/characters/"+samID] = reply(200, sam)
+			s.routes["POST /api/upload"] = reply(200, `{"urls":["/api/files/ws1/general/up1.png"],"failed":[]}`)
 			var sent atomic.Int32
 			s.routes[c.route] = func(w http.ResponseWriter, r *http.Request) { sent.Add(1); c.answer(w, r) }
 			exit, f := s.exit(c.args...)

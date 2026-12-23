@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Inside Codex's default sandbox, `mako` said the login was missing and to log in again. It now says the sandbox is in the way (`SANDBOXED`).
+- A lost answer after `products update`, `characters update` or `characters voice set` had uploaded a file now exits 13 instead of 8. Trying again could add the same photo twice.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added

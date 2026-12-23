@@ -108,6 +108,15 @@ type login struct {
 
 const envToken = "MAKO_TOKEN" //nolint:gosec // G101: a variable name, not a credential
 
+// sandboxed fails inside Codex's default sandbox. It has no network, and there the keychain
+// answers "not found", which would otherwise send the person to log in again for nothing.
+func sandboxed() error {
+	if os.Getenv("CODEX_SANDBOX_NETWORK_DISABLED") == "" {
+		return nil
+	}
+	return withExit(ExitUnavailable, "SANDBOXED", errors.New("this sandbox keeps mako from the network and the keychain. Run the command again outside the sandbox, or with network access. Don't log in again"))
+}
+
 func tokenFromEnv() string { return strings.TrimSpace(os.Getenv(envToken)) }
 
 // currentLogin picks the token: MAKO_TOKEN first, then the saved workspace. A saved
@@ -180,6 +189,9 @@ func logInAgain() string {
 func (a *App) savedToken(ws config.Workspace) (string, error) {
 	token, err := a.Secrets.Get(ws.Key())
 	if errors.Is(err, config.ErrSecretNotFound) {
+		if blocked := sandboxed(); blocked != nil {
+			return "", blocked
+		}
 		return "", failf(ExitLogin, "the login for %s is missing from the keychain. Run: mako auth login", ws.Name)
 	}
 	return token, err

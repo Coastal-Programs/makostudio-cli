@@ -20,7 +20,7 @@ Use the exit code and `code`, not the wording. `requestId` helps Mako Studio sup
 | 5 | Not found | Check the ID with the matching `list` command |
 | 6 | Conflict, such as a workflow that changed | Look at it again before you try again |
 | 7 | Too many requests | Wait as long as the message says |
-| 8 | Couldn't reach Mako Studio, or it had a problem | Nothing was started. Try again in a minute, a few times at most |
+| 8 | Couldn't reach Mako Studio, or it had a problem | Nothing was started. Try again in a minute, a few times at most. `SANDBOXED` means run the same command outside the sandbox, or with network access |
 | 9 | `mako doctor` found a problem | Read the checks on stdout |
 | 10 | Needs a yes to the price, or a rights flag | Ask the person. `RIGHTS_REQUIRED` is about permission, not price. `DECLINED` means they said no. `FACE_CONSENT_REQUIRED` means a character has no face permission saved, even if you already gave `--confirm-face-rights` for the clip. Ask the person whether that character's person agreed to their face being used. Only if they say yes, run `mako characters update <id> --confirm-face-rights`, then try again |
 | 11 | Billing, storage, or a missing or empty provider account | Tell the person what to fix in Mako Studio. Don't retry |
@@ -69,6 +69,15 @@ mako workflows list
 ```
 
 If it is there, use it and don't save it again. An uploaded file's `key` takes the place of the file in the command. If it isn't there, try again.
+
+**`OUTCOME_UNKNOWN` from `mako products update`, `mako characters update` or `mako characters voice set`**: the file was uploaded, but the change to the item may not have been saved. The item being in the list proves nothing, because it was there before. Wait a minute, then look at the item itself:
+
+```bash
+mako products get <id>
+mako characters get <id>
+```
+
+If the new photo or voice is there, it worked. If not, run the command again with the `file:` key from the note on stderr in place of the file, so it isn't uploaded twice.
 
 **`OUTCOME_UNKNOWN` from a job that ended**: Mako Studio lost track of it. Look for the result:
 

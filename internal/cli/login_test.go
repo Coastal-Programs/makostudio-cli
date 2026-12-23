@@ -345,3 +345,22 @@ func TestLoginUndoneWhenSettingsCannotBeSaved(t *testing.T) {
 		}
 	})
 }
+
+func TestCodexSandboxIsNotTakenForLoggedOut(t *testing.T) {
+	h := newHarness(t)
+	h.login(tokenA)
+	saved := h.secrets
+	h.secrets = &config.MemorySecrets{} // the sandbox answers "not found"
+	t.Setenv("CODEX_SANDBOX_NETWORK_DISABLED", "1")
+	for _, args := range [][]string{{"models"}, {"auth", "login"}, {"auth", "logout"}} {
+		_, _, err := h.run("", args...)
+		if err == nil || commands.ExitCode(err) != commands.ExitUnavailable || !strings.Contains(err.Error(), "sandbox") || strings.Contains(err.Error(), "auth login") {
+			t.Errorf("mako %v: %v", args, err)
+		}
+	}
+	h.secrets = saved
+	t.Setenv("CODEX_SANDBOX_NETWORK_DISABLED", "")
+	if got := h.status(); got != "Acme" {
+		t.Errorf("the login was forgotten: %q", got)
+	}
+}

@@ -53,6 +53,7 @@ func newHarness(t *testing.T) *harness {
 	t.Setenv("MAKO_CONFIG", h.config)
 	t.Setenv("MAKO_TOKEN", "")
 	t.Setenv("MAKO_API_URL", "")
+	t.Setenv("CODEX_SANDBOX_NETWORK_DISABLED", "") // so the tests also pass when Codex runs them
 	return h
 }
 

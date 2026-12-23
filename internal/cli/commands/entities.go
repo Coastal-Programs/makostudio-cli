@@ -252,7 +252,8 @@ func (a *App) updateEntity(ctx context.Context, k mako.EntityKind, id string, ed
 		} else if edit.cover != "" {
 			in.ThumbnailURL = photoURL(edit.cover)
 		}
-		return c.UpdateEntity(ctx, k, id, in)
+		updated, updateErr := c.UpdateEntity(ctx, k, id, in)
+		return updated, afterUpload(adding, updateErr)
 	})
 	if err != nil {
 		return err
@@ -424,7 +425,8 @@ The audio is a file on this computer, which is uploaded first, or a key from: ma
 				name = filepath.Base(args[1])
 			}
 			v, err := withUploads(ctx, a, c, items, func(urls []string) (*mako.Raw[mako.Voice], error) {
-				return c.SetVoice(ctx, args[0], mako.Voice{URL: urls[0], Name: name, Consent: consent})
+				v, setErr := c.SetVoice(ctx, args[0], mako.Voice{URL: urls[0], Name: name, Consent: consent})
+				return v, afterUpload(items, setErr)
 			})
 			if err != nil {
 				return err

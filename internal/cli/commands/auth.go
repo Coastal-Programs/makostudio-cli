@@ -85,6 +85,9 @@ func (a *App) login(ctx context.Context, address string) error {
 	if err != nil {
 		return err
 	}
+	if err = sandboxed(); err != nil {
+		return err
+	}
 	// Nothing is stored under "check". Reading it finds a missing keychain before anyone approves a login.
 	if _, err = a.Secrets.Get("check"); err != nil && !errors.Is(err, config.ErrSecretNotFound) {
 		return err
@@ -231,6 +234,9 @@ func (a *App) logout(ctx context.Context) error {
 		return err
 	}
 	token, revokeErr := a.savedToken(ws)
+	if blocked := sandboxed(); blocked != nil && revokeErr != nil {
+		return revokeErr // forgetting it here would leave a login that still works
+	}
 	if revokeErr == nil {
 		queued := false
 		if c, err := mako.New(ws.URL, token, a.Version); err == nil {
