@@ -222,11 +222,14 @@ func videoSettings(in map[string]any, model mako.Model, startFlag, endFlag bool)
 	return checkMode(in["mode"], model, start, end)
 }
 
-// checkMode refuses a mode the model doesn't list, or one missing its frames. The
-// price check lets both through, and then the job fails.
+// checkMode refuses a mode the model doesn't list, or frames it can't use. The price
+// check lets both through, and then the job fails or makes a paid clip without them.
 func checkMode(given any, model mako.Model, start, end bool) error {
 	if len(model.Modes) == 0 {
 		return nil
+	}
+	if end && !model.EndFrame {
+		return fmt.Errorf("%s doesn't use an end frame. Take it out, or choose another --model", model.ID)
 	}
 	mode, _ := given.(string)
 	listed, twoFrames := slices.Contains(model.Modes, mode), slices.Contains(model.Modes, modeFrames)
@@ -235,7 +238,7 @@ func checkMode(given any, model mako.Model, start, end bool) error {
 	case mode == modeText:
 		needStart = !listed
 	case mode == modeImage && listed:
-		needStart = !end || twoFrames // with a mode for two frames, this one only reads the first
+		needStart = !end || !model.EndFrameAlone
 	case mode == modeImage:
 		needStart, needEnd = twoFrames, twoFrames
 	case mode == modeFrames:

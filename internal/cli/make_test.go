@@ -61,10 +61,10 @@ func newStudio(t *testing.T) *studio {
 		reply(200, `{"id":"`+jobID+`","kind":"image",`+state+`}`)(w, r)
 	}
 	s.routes["GET /api/cli/models"] = reply(200, `{"models":[
-		{"kind":"video","id":"old","name":"Old","legacy":true},
-		{"kind":"video","id":"k4","name":"K4","modes":["text-to-video","image-to-video"],"maxReferenceImages":7,"defaults":{"mode":"text-to-video","duration":"5","audioEnabled":true}},
-		{"kind":"video","id":"k3","name":"K3","modes":["text-to-video","image-to-video"],"maxReferenceImages":0,"defaults":{"mode":"text-to-video"}},
-		{"kind":"video","id":"veo","name":"Veo","modes":["image-to-video","first-last-frame"],"defaults":{"mode":"image-to-video","audioEnabled":true,"generateAudio":true}}]}`)
+		{"kind":"video","id":"old","name":"Old","legacy":true,"modes":["text-to-video","image-to-video"]},
+		{"kind":"video","id":"k4","name":"K4","supportsEndFrame":true,"endFrameAlone":true,"modes":["text-to-video","image-to-video"],"maxReferenceImages":7,"defaults":{"mode":"text-to-video","duration":"5","audioEnabled":true}},
+		{"kind":"video","id":"k3","name":"K3","supportsEndFrame":true,"modes":["text-to-video","image-to-video"],"maxReferenceImages":0,"defaults":{"mode":"text-to-video"}},
+		{"kind":"video","id":"veo","name":"Veo","supportsEndFrame":true,"modes":["image-to-video","first-last-frame"],"defaults":{"mode":"image-to-video","audioEnabled":true,"generateAudio":true}}]}`)
 	return s
 }
 
@@ -483,6 +483,8 @@ func TestMakersRefuseBeforeSending(t *testing.T) {
 		"add --prompt":             {"image"},
 		"Choose from: k4, k3, veo": {"video", "--prompt", "x"},
 		`no video model "nope"`:    {"video", "--prompt", "x", "--model", "nope", "--start-image", photo},
+		"k3 needs a start frame":   {"video", "--prompt", "x", "--model", "k3", "--end-image", photo},
+		"doesn't use an end":       {"video", "--prompt", "x", "--model", "old", "--start-image", photo, "--end-image", photo},
 		"unknown command":          {"video", "captoins"},
 		"needs its own flag":       {"talk", "--input", consent, "--character", samID, "--quote", "x", "--image", photo, "--confirm-face-rights"},
 		"animate the person":       {"talk", "--character", samID, "--quote", "x", "--image", photo},

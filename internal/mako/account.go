@@ -82,6 +82,8 @@ type Model struct {
 	Defaults           map[string]any // the settings the app starts with
 	Modes              []string       // video only
 	MaxReferenceImages int
+	EndFrame           bool // video only: uses an end frame
+	EndFrameAlone      bool // video only: even without a start frame
 	raw                json.RawMessage
 }
 
@@ -98,6 +100,8 @@ func (m *Model) UnmarshalJSON(b []byte) error {
 		Defaults           map[string]any `json:"defaults"`
 		Modes              []string       `json:"modes"`
 		MaxReferenceImages int            `json:"maxReferenceImages"`
+		EndFrame           bool           `json:"supportsEndFrame"`
+		EndFrameAlone      bool           `json:"endFrameAlone"`
 	}
 	if err := json.Unmarshal(b, &known); err != nil {
 		return err
@@ -107,6 +111,7 @@ func (m *Model) UnmarshalJSON(b []byte) error {
 	}
 	*m = Model{Kind: known.Kind, ID: known.ID, Name: known.Name, Legacy: known.Legacy, Priced: known.Price != nil,
 		Defaults: known.Defaults, Modes: known.Modes, MaxReferenceImages: known.MaxReferenceImages,
+		EndFrame: known.EndFrame, EndFrameAlone: known.EndFrameAlone,
 		raw: append(json.RawMessage(nil), b...)}
 	return nil
 }
