@@ -2,6 +2,8 @@
 
 ## Add products from their photos
 
+Got a link to the product's web page instead? Use `mako products preview <link>`, then `import`: see [library.md](library.md#products).
+
 1. Run `mako products list` before adding anything. Skip what is already there, and say that you skipped it.
 2. Look at every photo. One item is one product: its front, back and side shots go in one command. If you can't tell what something is, or whether two photos show the same item, ask first.
    - iPhone `.HEIC` photos upload as they are, so always give mako the original. If you can't open one to look at it, make a copy in a temporary folder, not beside their photos, such as `sips -s format jpeg IMG_1.HEIC --out /tmp/IMG_1.jpg` on a Mac.

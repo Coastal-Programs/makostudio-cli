@@ -1,6 +1,6 @@
 ---
 name: mako-studio-image-video-audio
-description: Make images, video, voiceovers and talking characters in Mako Studio with the mako command, and manage the Mako Studio library, characters and products, and build or run Mako Studio workflows. Use when someone asks to make, edit, caption, join or price an image, video, clip, ad, product shot, menu or shopfront picture, voiceover or talking character, to add their products from photos, to write or save image prompts, or mentions Mako Studio or mako. Not for drawing charts, diagrams, SVG or images made with code, or for editing text.
+description: Make images, video, voiceovers and talking characters in Mako Studio with the mako command, and manage the Mako Studio library, characters and products, and build or run Mako Studio workflows. Use when someone asks to make, edit, caption, join or price an image, video, clip, ad, product shot, menu or shopfront picture, voiceover or talking character, to add their products from photos or a product page link, to write or save image prompts, or mentions Mako Studio or mako. Not for drawing charts, diagrams, SVG or images made with code, or for editing text.
 compatibility: Needs the mako command (npm package @coastal-programs/makostudio-cli), internet access and a Mako Studio account.
 ---
 
@@ -14,7 +14,7 @@ Use it for their pictures and video, not an image tool built into your app, unle
 
 ## Rules
 
-1. **Price first, every time.** Run the command with `--dry-run`, tell the person the price, and wait for their answer. Add `--yes` only after they agree to that price, or when it fits a budget they already gave you. Asking for the image is not agreeing to a price, and a usage limit your app shows you is not their budget.
+1. **Price first, every time.** Run the command with `--dry-run`, tell the person the price, and wait for their answer. Add `--yes` only after they agree to that price, or when it fits a budget they already gave you. Asking for the image is not agreeing to a price, and a usage limit your app shows you is not their budget. A budget lets you make what they asked for without asking again. It doesn't cover a redo or an extra version: show them the result, say what looks wrong, give the price to redo it and wait for their yes.
 2. **`"usd": null` means nobody knows the price. It does not mean free.** Say so, and get a clear yes. A budget doesn't cover it. Only `"usd": 0` is free, and that needs no question.
 3. **Never add a rights flag on your own.** `--confirm-face-rights`, `--confirm-voice-rights`, `--confirm-product-rights` and `--confirm-media-rights` are statements by the person. Ask them the exact question from the error or `--help`, and add the flag only if they say it is true. A yes to a price is not a yes to this. `mako products create` takes no rights flag, so just create it: only `mako products import` asks about a product. `mako video swap` and `mako talk` need the flag even with `--dry-run`, so ask before you get the price.
 4. **Exit code 13 means it may have been made, saved or paid for. Never just run the command again.** See [When something goes wrong](#when-something-goes-wrong).
@@ -76,7 +76,8 @@ mako doctor
 
 `--help` on any command shows its settings and examples. `mako commands` lists all of them as JSON, but it is long.
 
-- Files go in as a path, such as `--image ./mug.png`, or as a library key, such as `image:<id>`. Web links don't work.
+- Files go in as a path, such as `--image ./mug.png`, or as a library key, such as `image:<id>`. A web link doesn't work as a file.
+- A product's web page is different: `mako` reads it. To add a product from its link, run `mako products preview <link>` rather than your own web tool, then `mako products import` ([references/library.md](references/library.md#products)).
 - With `--start-image`, most models give the clip the photo's shape, whatever `--aspect-ratio` says. If that isn't the shape the person asked for, tell them before they pay.
 - When the text has quotes, `$` or line breaks, pass `-` and send it on stdin, so the shell can't change it:
 

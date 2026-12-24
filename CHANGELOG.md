@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Asked to add a product from its web link, an agent could answer that `mako` doesn't take links. The agent skill now says to use `mako products preview` and `import`.
+- With a spending budget, an agent could pay to redo a picture it didn't like. The agent skill now says a budget covers only what was asked for, and a redo or extra version needs a yes.
+
 ## [0.1.1] - 2026-12-24
 
 ### Fixed
