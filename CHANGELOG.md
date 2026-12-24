@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-24
+
 ### Fixed
 
 - Asked to add a product from its web link, an agent could answer that `mako` doesn't take links. The agent skill now says to use `mako products preview` and `import`.
