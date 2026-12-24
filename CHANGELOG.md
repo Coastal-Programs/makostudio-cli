@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
 ### Fixed
 
 - Inside Codex's default sandbox, `mako` said the login was missing and to log in again. It now says the sandbox is in the way (`SANDBOXED`).
