@@ -12,7 +12,7 @@ A published version can't be replaced or reused, on npm or here.
 
 ## Each release
 
-1. Pick the version. Before 1.0.0: new features or breaking changes raise the middle number, fixes alone raise the last.
+1. Pick the version. Before 1.0.0: raise the last number (0.1.0 to 0.1.1). Raise the middle one only when the notes have an Added or Removed heading.
 2. In `CHANGELOG.md`, put `## [X.Y.Z] - YYYY-MM-DD` under an empty `## [Unreleased]`.
 3. Run `make check` and `make package`, then commit and push to `main`. Wait for CI to pass.
 4. Tag that commit and push only the tag:
