@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -36,8 +37,11 @@ func startLogin(t *testing.T, device string, answers ...string) (*BrowserLogin, 
 		form(r, map[string]string{"client_id": "mako-cli", "device_name": "Jakes-Mac"})
 		_, _ = io.WriteString(w, device)
 	})
+	var mu sync.Mutex // after a dropped connection, the next poll is served by another goroutine
 	mux.HandleFunc("POST /api/cli/login/token", func(w http.ResponseWriter, r *http.Request) {
 		form(r, map[string]string{"client_id": "mako-cli", "device_code": "secret", "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
+		mu.Lock()
+		defer mu.Unlock()
 		if len(answers) == 0 {
 			t.Error("polled again after the last answer")
 			return
